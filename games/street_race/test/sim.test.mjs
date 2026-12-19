@@ -247,7 +247,8 @@ const aimAt = (car, t, back) => {
   const pilot = r => {
     const car = r.cars[0];
     while (k < path.length - 1 && Math.hypot(path[k][0] - car.x, path[k][1] - car.z) < 12) k++;
-    const [tx, tz] = path[k];
+    const cp = r.course.checkpoints[Math.min(car.next, r.course.checkpoints.length - 1)];
+    const [tx, tz] = k < path.length - 1 ? path[k] : [cp.x, cp.z];
     const want = Math.atan2(tx - car.x, -(tz - car.z));
     const err = Math.atan2(Math.sin(want - car.heading), Math.cos(want - car.heading));
     return [{ throttle: car.speed > 14 ? 0.3 : 1, steer: Math.max(-1, Math.min(1, err * 2.5)), reset: false }, {}];
