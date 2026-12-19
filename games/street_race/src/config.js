@@ -35,6 +35,11 @@ export const CFG = {
   treeCarryOn: 0.6, // speed kept when ploughing through a falling tree
   damageSpeedFloor: 0.6, // top speed fraction at zero health
 
+  boostTime: 2, // seconds of boost per charge
+  boostRecharge: 10, // seconds to refill after a boost
+  boostTop: 1.35, // top speed multiplier while boosting
+  boostAccel: 14, // extra m/s² while boosting
+
   wreckTime: 3,
   resetFreeze: 1.2,
   startAlong: 25, // metres into the drive path where the start line sits

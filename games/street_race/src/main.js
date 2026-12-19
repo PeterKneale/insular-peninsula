@@ -207,6 +207,10 @@ function frame(now) {
     models[i].update(car);
     sound.update(i, car.speed, car.wrecked > 0 ? 0 : inputs[i].throttle, car.wrecked <= 0 && !paused);
     if (!paused) emitDamage(car, dt);
+    if (!paused && car.boosting > 0) {
+      const [fx, fz] = fwd(car.heading), [rx, rz] = [-fz, fx];
+      for (const side of [-0.5, 0.5]) particles.emit(car.x - fx * 2.3 + rx * side, car.y + 0.45, car.z - fz * 2.3 + rz * side, 'fire');
+    }
   });
   course3d.update(race.cars);
   for (const i of treeView?.update(paused ? 0 : dt) || []) {
@@ -263,6 +267,10 @@ function handleEvents(events) {
       } else {
         treeView?.hit(e.tree, dx, dz, e.impact, e.health);
       }
+    } else if (e.type === 'boost') {
+      sound.boost(e.car);
+      controls.rumble(e.car, 0.45, 400);
+      flash(e.car, 'BOOST!', '#5fd8ff');
     } else if (e.type === 'bump') {
       race.cars.forEach((car, i) => { sound.crash(i, e.impact); controls.rumble(i, e.impact / 12, 220); });
       const [a, b] = race.cars;
@@ -315,6 +323,7 @@ function render(dt) {
     else cam.position.lerp(want, 1 - Math.exp(-dt * 5));
     cam.lookAt(car.x + fx * 5, car.y + 1.4, car.z + fz * 5);
     cam.aspect = (w / 2) / h;
+    cam.fov += ((car.boosting > 0 ? 80 : 68) - cam.fov) * (1 - Math.exp(-dt * 4));
     cam.updateProjectionMatrix();
     renderer.setViewport(i * w / 2, 0, w / 2, h);
     renderer.setScissor(i * w / 2, 0, w / 2, h);
@@ -333,12 +342,12 @@ function makeHud(i) {
     <div class="place"></div>
     <div class="arrow"></div><div class="dist"></div>
     <div class="flash"></div>
-    <div class="stats"><div class="speed"></div><div class="bar"><div></div></div><div class="cp"></div><div class="time"></div></div>
+    <div class="stats"><div class="speed"></div><div class="bar"><div></div></div><div class="boost"><div></div><span>BOOST</span></div><div class="cp"></div><div class="time"></div></div>
     <canvas class="mini" width="220" height="200"></canvas>`;
   document.body.appendChild(el);
   const q = s => el.querySelector(s);
   return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'),
-    speed: q('.speed'), bar: q('.bar div'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
+    speed: q('.speed'), bar: q('.bar div'), boost: q('.boost div'), boostBox: q('.boost'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
 }
 
 function flash(i, text, colour) {
@@ -356,7 +365,7 @@ function fmt(t) {
 
 function updateHud(i, car, input) {
   const hud = huds[i], cps = race.course.checkpoints;
-  hud.who.textContent = input.name ? input.name : 'Keyboard: ' + (i === 0 ? 'WASD, Space, R' : 'arrows, full stop, comma');
+  hud.who.textContent = input.name ? input.name : 'Keyboard: ' + (i === 0 ? 'WASD, Space, E boost, R' : 'arrows, full stop, right Shift boost, comma');
   const street = streets(car.x, car.z);
   if (street) hud.lastStreet = street;
   hud.street.textContent = hud.lastStreet || '';
@@ -364,6 +373,9 @@ function updateHud(i, car, input) {
   hud.speed.innerHTML = `${Math.round(car.speed * 3.6)} <small>km/h</small>`;
   hud.bar.style.width = `${car.health}%`;
   hud.bar.style.background = car.health > 60 ? '#3ddc6a' : car.health > 30 ? '#ffc93d' : '#ff4b3d';
+  const boosting = car.boosting > 0, ready = !boosting && car.boostCharge >= 1;
+  hud.boost.style.width = `${(boosting ? car.boosting / CFG.boostTime : car.boostCharge) * 100}%`;
+  hud.boostBox.className = `boost${boosting ? ' on' : ready ? ' ready' : ''}`;
   hud.cp.textContent = car.finishTime !== null ? 'Finished!' : `Checkpoint ${Math.min(car.next + 1, cps.length)} of ${cps.length}${car.next === cps.length - 1 ? ' (finish)' : ''}`;
   hud.time.textContent = car.finishTime !== null ? `Time ${fmt(car.finishTime)}` : race.state === 'countdown' ? '' : `Time ${fmt(race.clock)}`;
   if (performance.now() > flashUntil[i]) hud.flash.style.opacity = 0;

@@ -81,6 +81,11 @@ export class Sound {
     o.stop(t + seconds);
   }
 
+  boost(i) {
+    this.noise(i, 0.9, 0.45, 2600);
+    this.tone(i, 110, 0.6, 'sawtooth', 0.08);
+  }
+
   horn(i) {
     this.tone(i, 392, 0.4, 'square', 0.12);
     this.tone(i, 494, 0.4, 'square', 0.1);

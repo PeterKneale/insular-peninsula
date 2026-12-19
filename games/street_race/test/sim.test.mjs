@@ -45,6 +45,20 @@ const fresh = () => { const r = new Race(scene, ground); r.clock = 0; r.state = 
   check('steering turns the car', Math.abs(car.heading - h0) > 0.3);
 }
 
+{
+  const race = fresh(), car = race.cars[0];
+  car.place(race.course.start.x, race.course.start.z, race.course.start.heading);
+  car.vx = fwd(car.heading)[0] * 15; car.vz = fwd(car.heading)[1] * 15;
+  const v0 = Math.hypot(car.vx, car.vz);
+  const ev = run(race, [{ throttle: 1, boost: true }, {}], 0.8);
+  check('boost fires and adds speed', ev.some(e => e.type === 'boost') && car.boosting > 0, `${v0.toFixed(1)} -> ${car.speed.toFixed(1)} m/s`);
+  run(race, [{ throttle: 1 }, {}], CFG.boostTime);
+  const again = run(race, [{ throttle: 1, boost: true }, {}], 3);
+  check('boost needs to recharge', !again.some(e => e.type === 'boost') && car.boostCharge < 1, `charge ${(car.boostCharge * 100).toFixed(0)}%`);
+  run(race, [{ throttle: 0.3 }, {}], CFG.boostRecharge);
+  check('boost recharges', car.boostCharge === 1);
+}
+
 const nearestTree = (race, car) => {
   let best = null, bd = Infinity;
   for (const t of race.trees) {

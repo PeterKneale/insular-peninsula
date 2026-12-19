@@ -2,8 +2,8 @@
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9 };
 const DEADZONE = 0.15;
 const KEYS = [
-  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', handbrake: 'Space', reset: 'KeyR', horn: 'KeyQ', start: 'Digit1' },
-  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', handbrake: 'Period', reset: 'Comma', horn: 'Slash', start: 'Digit2' },
+  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', handbrake: 'Space', reset: 'KeyR', horn: 'KeyQ', start: 'Digit1', boost: 'KeyE' },
+  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', handbrake: 'Period', reset: 'Comma', horn: 'Slash', start: 'Digit2', boost: 'ShiftRight' },
 ];
 
 const dead = v => (Math.abs(v) < DEADZONE ? 0 : Math.sign(v) * (Math.abs(v) - DEADZONE) / (1 - DEADZONE));
@@ -34,6 +34,7 @@ export class Controls {
         throttle: value(b[BTN.RT]), brake: value(b[BTN.LT]), steer: dead(ax[0] || 0),
         handbrake: value(b[BTN.A]) > 0.5 || value(b[BTN.RB]) > 0.5,
         resetHeld: value(b[BTN.Y]) > 0.5, hornHeld: value(b[BTN.B]) > 0.5,
+        boost: value(b[BTN.X]) > 0.5,
         startHeld: value(b[BTN.MENU]) > 0.5, viewHeld: value(b[BTN.VIEW]) > 0.5, aHeld: value(b[BTN.A]) > 0.5,
         name: g.id.replace(/\(.*?\)/g, '').trim() || 'Controller',
       };
@@ -42,6 +43,7 @@ export class Controls {
       s = {
         throttle: on(k.up) ? 1 : 0, brake: on(k.down) ? 1 : 0, steer: (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0),
         handbrake: on(k.handbrake), resetHeld: on(k.reset), hornHeld: on(k.horn),
+        boost: on(k.boost),
         startHeld: on(k.start), viewHeld: on('Tab'), aHeld: on(k.handbrake),
         name: null,
       };

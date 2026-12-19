@@ -108,6 +108,8 @@ export class Car {
     this.pitch = 0;
     this.roll = 0;
     this.speed = 0;
+    this.boostCharge = 1;
+    this.boosting = 0;
   }
 
   place(x, z, heading) {
@@ -211,9 +213,20 @@ export class Race {
     let vf = car.vx * fx + car.vz * fz;
     let vs = car.vx * rx + car.vz * rz;
     const throttle = input.throttle || 0, brake = input.brake || 0, steer = input.steer || 0;
-    const top = CFG.maxSpeed * surf.max * (CFG.damageSpeedFloor + (1 - CFG.damageSpeedFloor) * car.health / 100);
+    if (car.boosting > 0) {
+      car.boosting = Math.max(0, car.boosting - dt);
+    } else if (car.boostCharge < 1) {
+      car.boostCharge = Math.min(1, car.boostCharge + dt / CFG.boostRecharge);
+    } else if (input.boost) {
+      car.boosting = CFG.boostTime;
+      car.boostCharge = 0;
+      this.events.push({ type: 'boost', car: car.id });
+    }
+    const boost = car.boosting > 0 ? CFG.boostTop : 1;
+    const top = boost * CFG.maxSpeed * surf.max * (CFG.damageSpeedFloor + (1 - CFG.damageSpeedFloor) * car.health / 100);
 
     if (throttle > 0 && vf < top) vf += CFG.accel * throttle * dt * (1 - 0.5 * Math.max(vf, 0) / top);
+    if (car.boosting > 0 && vf < top && !brake) vf += CFG.boostAccel * dt;
     if (brake > 0) {
       if (vf > 0.5) vf -= CFG.brake * brake * dt;
       else vf = Math.max(vf - CFG.reverseAccel * brake * dt, -CFG.reverseMax);
