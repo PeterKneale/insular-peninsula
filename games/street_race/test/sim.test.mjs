@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { CFG } from '../src/config.js';
 import { Ground, Race, fwd } from '../src/sim.js';
+import { TRAFFIC } from '../src/traffic.js';
 
 const dir = new URL('../../../data/gamedata/manly_vale/', import.meta.url);
 const scene = JSON.parse(readFileSync(new URL('scene.json', dir)));
@@ -21,10 +22,10 @@ const run = (race, inputs, seconds) => {
   }
   return events;
 };
-const fresh = () => { const r = new Race(scene, ground); r.clock = 0; r.state = 'racing'; return r; };
+const fresh = () => { const r = new Race(scene, ground, { traffic: 0 }); r.clock = 0; r.state = 'racing'; return r; };
 
 {
-  const race = new Race(scene, ground);
+  const race = new Race(scene, ground, { traffic: 0 });
   const n = race.course.checkpoints.length;
   check('course has checkpoints along the drive', n >= 15, `${n} checkpoints over ${Math.round(race.course.length)} m`);
   check('start grid is clear of buildings', race.cars.every(c => !race.footprintHits(c.x, c.z, c.heading).length));
@@ -200,6 +201,50 @@ const aimAt = (car, t, back) => {
   const car = race.cars[0];
   check('an autopilot on the drive route finishes', car.finishTime !== null,
     car.finishTime !== null ? `${car.finishTime.toFixed(0)} s, health ${car.health.toFixed(0)}` : `stuck at checkpoint ${car.next}`);
+}
+
+
+
+{
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.clock = 0; race.state = 'racing';
+  check('traffic spawns', race.npcs.length >= 6, `${race.npcs.length} cars`);
+  let samples = 0, onRoad = 0, inside = 0, fastest = 0;
+  for (let t = 0; t < 60; t += 1 / CFG.physicsHz) {
+    race.step([{}, {}], 1 / CFG.physicsHz);
+    for (const n of race.npcs) {
+      samples++;
+      if (ground.isRoad(n.x, n.z)) onRoad++;
+      if (ground.blocked(n.x, n.z)) inside++;
+      fastest = Math.max(fastest, n.speed);
+    }
+  }
+  const moved = race.npcs.filter(n => n.speed > 1).length;
+  check('traffic keeps to the roads', onRoad / samples > 0.85, `${(100 * onRoad / samples).toFixed(0)}% of samples on asphalt`);
+  check('traffic never drives into buildings', inside === 0);
+  check('traffic keeps to the speed limit', fastest <= TRAFFIC.cruise + 0.1, `top ${(fastest * 3.6).toFixed(0)} km/h`);
+  check('traffic keeps moving', moved >= race.npcs.length / 2, `${moved} of ${race.npcs.length} moving`);
+
+  // Park a player car in front of an NPC: it should stop short.
+  const car = race.cars[0];
+  const left = c => { const [tx, tz] = race.graph.joint(c.edge, c.next); return Math.hypot(tx - c.x, tz - c.z); };
+  const n = race.npcs.filter(c => c.wrecked <= 0).sort((a, b) => left(b) - left(a))[0];
+  const [fx, fz] = fwd(n.heading), ahead = Math.min(25, left(n) - 4);
+  car.place(n.x + fx * ahead, n.z + fz * ahead, n.heading);
+  const ev = run(race, [{}, {}], 3);
+  const gap = Math.hypot(car.x - n.x, car.z - n.z);
+  check('traffic stops behind a stopped car', !ev.some(e => e.type === 'bump' && e.cars.includes(n.id)) && gap > CFG.carLength && gap < 20 && n.speed < 0.5,
+    `gap ${gap.toFixed(1)} m, npc ${n.speed.toFixed(1)} m/s, placed ${ahead.toFixed(1)} m ahead, knocked ${n.knocked.toFixed(1)}`);
+
+  // Ram an NPC side-on at speed: it takes damage and gets knocked.
+  const m = race.npcs.find(c => c !== n && c.wrecked <= 0);
+  m.knocked = 3; m.vx = m.vz = 0;
+  const [mx, mz] = fwd(m.heading), sx = -mz, sz = mx;
+  car.place(m.x + sx * 8, m.z + sz * 8, Math.atan2(-sx, sz));
+  const [cx, cz] = fwd(car.heading);
+  car.vx = cx * 18; car.vz = cz * 18;
+  const ev2 = run(race, [{ throttle: 1 }, {}], 0.8);
+  check('ramming traffic damages it', m.health < 100 && ev2.some(e => e.type === 'bump' && e.npc), `npc health ${m.health.toFixed(0)}`);
 }
 
 process.exit(failed ? 1 : 0);

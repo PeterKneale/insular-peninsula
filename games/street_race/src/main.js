@@ -51,6 +51,21 @@ await buildVisuals('');
 const models = PLAYER_COLOURS.map(c => new CarModel(scene3, c));
 const particles = new Particles(scene3);
 const skids = new SkidMarks(scene3);
+const npcModels = new Map();
+const carById = id => (id < 100 ? race.cars[id] : race.npcs.find(n => n.id === id));
+const nearestSeat = (x, z) => { const d = race.cars.map(c => Math.hypot(c.x - x, c.z - z)); return d[0] < d[1] ? 0 : 1; };
+
+function syncNpcModels() {
+  const live = new Set();
+  for (const n of race.npcs) {
+    live.add(n.id);
+    let m = npcModels.get(n.id);
+    if (!m) npcModels.set(n.id, m = new CarModel(scene3, n.colour, n.spec.id));
+    m.setType(n.spec.id);
+    m.update(n);
+  }
+  for (const [id, m] of npcModels) if (!live.has(id)) { scene3.remove(m.group); npcModels.delete(id); }
+}
 const cameras = PLAYER_LAYERS.map(layer => {
   const cam = new THREE.PerspectiveCamera(68, 1, 0.3, 900);
   cam.layers.enable(layer);
@@ -224,6 +239,8 @@ function frame(now) {
     }
   });
   course3d.update(race.cars);
+  syncNpcModels();
+  if (!paused) for (const n of race.npcs) emitDamage(n, dt);
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
     const d = race.cars.map(c => Math.hypot(c.x - b.x, c.z - b.z));
     sound.squawk(d[0] < d[1] ? 0 : 1);
@@ -295,9 +312,10 @@ function restart() {
 function handleEvents(events) {
   for (const e of events) {
     if (e.type === 'crash') {
-      sound.crash(e.car, e.impact);
-      controls.rumble(e.car, e.impact / 15, 180);
-      const car = race.cars[e.car], [fx, fz] = fwd(car.heading);
+      const car = carById(e.car), [fx, fz] = fwd(car.heading);
+      const seat = e.npc ? nearestSeat(car.x, car.z) : e.car;
+      sound.crash(seat, e.npc ? e.impact * 0.6 : e.impact);
+      if (!e.npc) controls.rumble(e.car, e.impact / 15, 180);
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
     } else if (e.type === 'treehit' || e.type === 'treefall') {
       const car = race.cars[e.car], t = race.trees[e.tree], y = ground.heightAt(t.x, t.z);
@@ -318,11 +336,16 @@ function handleEvents(events) {
       controls.rumble(e.car, 0.45, 400);
       flash(e.car, 'BOOST!', '#5fd8ff');
     } else if (e.type === 'bump') {
-      race.cars.forEach((car, i) => { sound.crash(i, e.impact); controls.rumble(i, e.impact / 12, 220); });
-      const [a, b] = race.cars;
+      const [a, b] = e.cars.map(carById);
+      for (const id of e.cars) if (id < 100) {
+        sound.crash(id, e.impact);
+        controls.rumble(id, e.impact / 12, 220);
+        flash(id, 'BUMP!', '#ffd84a');
+      }
       for (let k = 0; k < 14; k++) particles.emit((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.8, (a.z + b.z) / 2, 'spark');
-      flash(0, 'BUMP!', '#ffd84a');
-      flash(1, 'BUMP!', '#ffd84a');
+    } else if (e.type === 'wreck' && e.npc) {
+      const n = carById(e.car);
+      sound.wreck(nearestSeat(n.x, n.z));
     } else if (e.type === 'wreck') {
       sound.wreck(e.car);
       controls.rumble(e.car, 1, 600);
@@ -513,6 +536,12 @@ function drawMinimap(canvas, i) {
   x.beginPath();
   x.arc(cp.x * s, cp.z * s, 6, 0, Math.PI * 2);
   x.stroke();
+  x.fillStyle = '#c8c8c8';
+  for (const n of race.npcs) {
+    x.beginPath();
+    x.arc(n.x * s, n.z * s, 2.5, 0, Math.PI * 2);
+    x.fill();
+  }
   race.cars.forEach((car, k) => {
     x.fillStyle = CSS_COLOURS[k];
     x.strokeStyle = '#fff';

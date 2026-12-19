@@ -1,5 +1,6 @@
 // Race rules and car physics; no rendering, so it runs in Node for tests.
 import { CFG, carSpec, SURFACES, SURFACE_OF } from './config.js';
+import { NPC_WRECK_TIME, RoadGraph, TRAFFIC, driveNpc, spawnTraffic } from './traffic.js';
 
 // Heading h: 0 faces north (-z), increasing clockwise. Forward is (sin h, -cos h).
 export const fwd = h => [Math.sin(h), -Math.cos(h)];
@@ -123,9 +124,11 @@ export class Car {
 }
 
 export class Race {
-  constructor(scene, ground) {
+  constructor(scene, ground, { traffic = 8 } = {}) {
     this.ground = ground;
     this.course = buildCourse(scene, ground);
+    this.trafficCount = traffic;
+    this.graph = new RoadGraph(scene.roads || [], ground);
     this.setTrees(scene.trees || []);
     this.reset();
   }
@@ -164,11 +167,48 @@ export class Race {
     this.overAt = null;
     this.events = [];
     if (this.trees) this.restoreTrees();
+    let seed = 12345;
+    this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    this.npcs = spawnTraffic(this.graph, this.trafficCount, this.keepClear(), this.rnd);
+    for (const n of this.npcs) this.settle(n);
     for (const car of this.cars) this.settle(car);
   }
 
   get countdown() {
     return Math.max(0, -this.clock);
+  }
+
+  keepClear() {
+    const s = this.course.start;
+    return [[s.x, s.z, 60], ...this.cars.map(c => [c.x, c.z, 60]), ...(this.npcs || []).map(n => [n.x, n.z, 30])];
+  }
+
+  stepTraffic(dt) {
+    const blocked = (x, z) => this.ground.blocked(x, z);
+    const all = [...this.cars, ...this.npcs];
+    for (const n of this.npcs) {
+      if (n.wrecked > 0) {
+        n.wrecked -= dt;
+        if (n.wrecked <= 0) this.replaceNpc(n);
+        continue;
+      }
+      const hit = driveNpc(n, this.graph, all.filter(o => o !== n), dt, this.rnd, blocked);
+      if (hit > CFG.wallThreshold) {
+        this.damage(n, (hit - CFG.wallThreshold) * CFG.wallDamage, 'wall');
+        this.events.push({ type: 'crash', car: n.id, npc: true, impact: hit });
+      }
+      this.settle(n);
+    }
+    for (const car of this.cars) for (const n of this.npcs) this.bump(car, n);
+  }
+
+  replaceNpc(old) {
+    const [fresh] = spawnTraffic(this.graph, 1, this.keepClear(), this.rnd);
+    if (!fresh) { old.wrecked = 1; return; }
+    Object.assign(fresh, { id: old.id, colour: old.colour });
+    this.settle(fresh);
+    this.npcs[this.npcs.indexOf(old)] = fresh;
+    this.events.push({ type: 'npcspawn', car: fresh.id });
   }
 
   step(inputs, dt) {
@@ -181,6 +221,7 @@ export class Race {
     const live = this.state !== 'countdown';
     this.cars.forEach((car, i) => this.drive(car, inputs[i] || {}, live ? dt : 0, dt));
     if (live) this.bump(this.cars[0], this.cars[1]);
+    if (this.npcs.length) this.stepTraffic(dt);
     for (const car of this.cars) {
       this.settle(car);
       if (live) this.progress(car);
@@ -343,7 +384,7 @@ export class Race {
   }
 
   bump(a, b) {
-    if (a.wrecked > 0 || b.wrecked > 0) return;
+    if ((a.wrecked > 0 && !a.npc) || (b.wrecked > 0 && !b.npc)) return;
     const circles = c => {
       const [fx, fz] = fwd(c.heading), off = CFG.carLength / 2 - CFG.bumpRadius;
       return [[c.x + fx * off, c.z + fz * off], [c.x - fx * off, c.z - fz * off]];
@@ -369,6 +410,7 @@ export class Race {
     if (vrel >= 0) return;
     const ma = a.spec.mass, mb = b.spec.mass;
     const j = -(1 + CFG.bumpRestitution) * vrel / (1 / ma + 1 / mb);
+    for (const c of [a, b]) if (c.npc) c.knocked = TRAFFIC.knockTime;
     a.vx += j / ma * n[0]; a.vz += j / ma * n[1];
     b.vx -= j / mb * n[0]; b.vz -= j / mb * n[1];
     const impact = -vrel;
@@ -380,17 +422,17 @@ export class Race {
     };
     this.damage(a, base * (2 * mb / (ma + mb)) * (1 - CFG.ramShare * nose(a, [-n[0], -n[1]])), 'bump');
     this.damage(b, base * (2 * ma / (ma + mb)) * (1 - CFG.ramShare * nose(b, n)), 'bump');
-    this.events.push({ type: 'bump', impact });
+    this.events.push({ type: 'bump', impact, cars: [a.id, b.id], npc: !!(a.npc || b.npc) });
   }
 
   damage(car, amount, cause) {
     if (car.wrecked > 0 || amount <= 0) return;
     car.health = Math.max(0, car.health - amount / car.spec.tough);
     if (car.health === 0) {
-      car.wrecked = CFG.wreckTime;
+      car.wrecked = car.npc ? NPC_WRECK_TIME : CFG.wreckTime;
       car.vx = car.vz = 0;
       car.speed = 0;
-      this.events.push({ type: 'wreck', car: car.id, cause });
+      this.events.push({ type: 'wreck', car: car.id, cause, npc: !!car.npc });
     }
   }
 

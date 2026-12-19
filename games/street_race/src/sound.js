@@ -19,25 +19,44 @@ export class Sound {
     addEventListener('pointerdown', resume);
   }
 
-  // Looping filtered noise whose level follows how hard each car is sliding.
+  // Tyre squeal: a wavering high tone plus filtered noise, its level following how hard each car slides.
   skid(i, level) {
     if (!this.skids) {
       const c = this.ctx, buf = c.createBuffer(1, c.sampleRate, c.sampleRate), d = buf.getChannelData(0);
       for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1;
-      this.skids = this.pans.map(pan => {
-        const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-        src.buffer = buf;
-        src.loop = true;
-        f.type = 'bandpass';
-        f.frequency.value = 1500;
-        f.Q.value = 3;
-        g.gain.value = 0;
-        src.connect(f).connect(g).connect(pan);
-        src.start();
-        return g;
+      this.skids = this.pans.map((pan, n) => {
+        const out = c.createGain();
+        out.gain.value = 0;
+        out.connect(pan);
+        const noise = c.createBufferSource(), bp = c.createBiquadFilter(), ng = c.createGain();
+        noise.buffer = buf;
+        noise.loop = true;
+        bp.type = 'bandpass';
+        bp.frequency.value = 2200;
+        bp.Q.value = 4;
+        ng.gain.value = 0.5;
+        noise.connect(bp).connect(ng).connect(out);
+        noise.start();
+        const tone = c.createOscillator(), tf = c.createBiquadFilter(), tg = c.createGain();
+        tone.type = 'sawtooth';
+        tone.frequency.value = 1150 + n * 70;
+        tf.type = 'bandpass';
+        tf.frequency.value = 1300;
+        tf.Q.value = 6;
+        tg.gain.value = 0.6;
+        const wob = c.createOscillator(), wg = c.createGain();
+        wob.frequency.value = 9;
+        wg.gain.value = 60;
+        wob.connect(wg).connect(tone.frequency);
+        tone.connect(tf).connect(tg).connect(out);
+        tone.start();
+        wob.start();
+        return { out, tone };
       });
     }
-    this.skids[i].gain.setTargetAtTime(level * 0.35, this.ctx.currentTime, 0.05);
+    const sk = this.skids[i], t = this.ctx.currentTime;
+    sk.out.gain.setTargetAtTime(level * 0.3, t, 0.04);
+    sk.tone.frequency.setTargetAtTime(1000 + level * 400 + i * 70, t, 0.1);
   }
 
   get blocked() {
