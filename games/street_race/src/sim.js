@@ -148,6 +148,7 @@ export class Race {
     this.police = true;
     this.graph = new RoadGraph(scene.roads || [], ground);
     this.graph.stops = this.graph.servedStops(scene.bus_stops || []);
+    this.graph.lineStops = Object.fromEntries(TRAFFIC.lines.map(l => [l.type, this.graph.servedStops(scene.bus_lines?.find(b => b.ref === l.ref)?.stops || [])]));
     this.graph.home = this.course.path.filter((_, i) => i % 4 === 0);
     this.setTrees(scene.trees || []);
     this.reset();
@@ -198,6 +199,9 @@ export class Race {
     if (this.trafficCount) {
       for (const [street, count] of Object.entries(TRAFFIC.busy)) {
         this.npcs.push(...spawnTraffic(this.graph, count, this.keepClear(), this.rnd, TRAFFIC.types, street, 100 + this.npcs.length));
+      }
+      for (const l of TRAFFIC.lines) {
+        if (this.graph.lineStops[l.type]?.length) this.npcs.push(...spawnTraffic(this.graph, 1, this.keepClear(), this.rnd, [l.type], l.street, 100 + this.npcs.length));
       }
     }
     for (const n of this.npcs) this.settle(n);

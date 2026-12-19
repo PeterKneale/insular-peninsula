@@ -43,6 +43,7 @@ export const TRAFFIC = {
   knockTime: 1.6,
   roam: 450, // metres from the race route before traffic heads back toward it
   busy: { 'Condamine Street': 16 }, // extra traffic that stays on these streets
+  lines: [{ type: 'bline', street: 'Condamine Street', ref: 'B1' }], // route buses that run up and down a street
   fastRoads: { trunk: 1.35, primary: 1.25 },
   types: ['sedan', 'hatch', 'ute', 'van', 'sedan'],
   colours: [0xd9d9d4, 0x6c7178, 0x23272e, 0x8a2b2b, 0x2f5d8a, 0xc9b98f, 0x41604a, 0xf0f0ee],
@@ -105,7 +106,8 @@ export class RoadGraph {
   }
 
   // Next edge from the end of `e`, avoiding an immediate U-turn unless it is a dead end.
-  next(e, rnd, goal = null, stay = null) {
+  // With `strict`, never leaves the `stay` street: at its end the vehicle is `gone` (replaced elsewhere).
+  next(e, rnd, goal = null, stay = null, strict = false) {
     const r = this.roads[e.ri], j = e.i + e.dir;
     const [x, z] = r.points[j];
     const options = (this.at.get(key(x, z)) || []).filter(o => {
@@ -114,9 +116,10 @@ export class RoadGraph {
       return this.usable(nx, nz);
     });
     if (!options.length) return { ri: e.ri, i: j, dir: -e.dir, gone: !!r.oneway };
-    if (stay && options.length > 1) {
+    if (stay && (options.length > 1 || strict)) {
       const same = options.filter(o => this.roads[o.ri].name === stay);
-      if (same.length && rnd() < 0.92) return same[Math.floor(rnd() * same.length)];
+      if (same.length && (strict || rnd() < 0.92)) return same[Math.floor(rnd() * same.length)];
+      if (strict) return { ri: e.ri, i: j, dir: -e.dir, gone: true };
     }
     if (goal && options.length > 1) {
       const path = this.route(x, z, goal[0], goal[1]);
@@ -281,7 +284,7 @@ export class RoadGraph {
     const e = best.along >= 0 || this.roads[best.ri].oneway ? { ri: best.ri, i: best.i, dir: 1 } : { ri: best.ri, i: best.i + 1, dir: -1 };
     const [, , len] = this.dir(e);
     npc.edge = e;
-    npc.next = this.next(e, rnd, goalOf(npc, this), npc.beat);
+    npc.next = this.next(e, rnd, goalOf(npc, this), npc.beat, !!this.lineStops?.[npc.spec.id]);
     npc.from = this.start(e, npc.lane);
     npc.s = len * (e.dir === 1 ? best.t : 1 - best.t);
     npc.knocked = 0;
@@ -321,7 +324,8 @@ function heapPop(h) {
   return top;
 }
 
-const SPECIAL_COLOURS = { bus: 0xf4f6f8, firetruck: 0xc8102e, police: 0xf4f6f8 };
+const SPECIAL_COLOURS = { bus: 0xf4f6f8, firetruck: 0xc8102e, police: 0xf4f6f8, bline: 0xf7c21b };
+const KERB_LANE = new Set(['bus', 'bline']);
 
 // With `beat`, cars start on that street and mostly stay on it.
 export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types, beat = null, firstId = 100) {
@@ -340,13 +344,12 @@ export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types, be
     const e0 = edges[Math.floor(rnd() * edges.length)];
     const e = rnd() < 0.5 || graph.roads[e0.ri].oneway ? e0 : { ri: e0.ri, i: e0.i + 1, dir: -1 };
     const r = graph.roads[e.ri], [x0, z0] = r.points[e.i], [x1, z1] = r.points[e.i + e.dir];
-    const lane = Math.floor(rnd() * 3);
+    const type = types[npcs.length % types.length], lane = KERB_LANE.has(type) ? 0 : Math.floor(rnd() * 3);
     const t = 0.3 + rnd() * 0.4, h = Math.atan2(x1 - x0, -(z1 - z0)), off = graph.offset(e, lane);
     const len = Math.hypot(x1 - x0, z1 - z0);
     const x = x0 + (x1 - x0) * t + (z1 - z0) / len * off, z = z0 + (z1 - z0) * t - (x1 - x0) / len * off;
     if (avoid.some(([ax, az, d]) => Math.hypot(ax - x, az - z) < d)) continue;
     if (npcs.some(n => Math.hypot(n.x - x, n.z - z) < (beat ? 18 : 30))) continue;
-    const type = types[npcs.length % types.length];
     npcs.push({
       id: firstId + npcs.length, npc: true, spec: carSpec(type), type, lane, beat,
       colour: SPECIAL_COLOURS[type] ?? TRAFFIC.colours[npcs.length % TRAFFIC.colours.length],
@@ -355,7 +358,7 @@ export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types, be
       boostCharge: 0, boosting: 0, air: 0, vy: 0, rollAngle: 0, rollV: 0,
     });
     const n = npcs[npcs.length - 1];
-    n.next = graph.next(e, rnd, goalOf(n, graph), beat);
+    n.next = graph.next(e, rnd, goalOf(n, graph), beat, !!graph.lineStops?.[type]);
     n.from = graph.start(e, lane);
     n.s = len * t;
   }
@@ -414,13 +417,14 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
     npc.hold -= dt;
     want = 0;
   }
-  // Buses pull up at stops they reach along their lane.
-  if (npc.spec.id === 'bus') {
+  // Buses pull up at stops they reach along their lane; route buses only at their own line's stops.
+  const stops = npc.spec.id === 'bus' ? graph.stops : graph.lineStops?.[npc.spec.id];
+  if (stops) {
     if (npc.dwell > 0) {
       npc.dwell -= dt;
       want = 0;
     } else {
-      graph.stops?.forEach(([sx, sz], si) => {
+      stops.forEach(([sx, sz], si) => {
         const rx = sx - npc.x, rz = sz - npc.z, ahead = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
         if (si === npc.lastStop || side > 7 || ahead < -1 || ahead > 30) return;
         want = Math.min(want, Math.sqrt(2 * TRAFFIC.brake * 0.4 * Math.max(0, ahead)));
@@ -447,7 +451,7 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
       npc.s -= len;
       npc.from = [x1, z1];
       npc.edge = npc.next;
-      npc.next = graph.next(npc.edge, rnd, goalOf(npc, graph), npc.beat);
+      npc.next = graph.next(npc.edge, rnd, goalOf(npc, graph), npc.beat, !!graph.lineStops?.[npc.spec.id]);
       if (npc.edge.gone) npc.gone = true;
     }
     const [ax, az] = npc.from, [bx, bz] = graph.joint(npc.edge, npc.next, npc.lane);

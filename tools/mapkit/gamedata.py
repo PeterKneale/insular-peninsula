@@ -216,7 +216,7 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "bus_lines": _bus_lines(area, c0, r0, W, H), "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -281,6 +281,23 @@ def _lake_levels(world: Path, elev, r0: int, r1: int, c0: int, c1: int) -> list:
         elev[mask] = level
         out.append((mask, level))
     return out
+
+
+def _bus_lines(area: Area, c0: int, r0: int, W: int, H: int, refs=("B1",)) -> list[dict]:
+    """Stops of the named OSM bus routes (both directions) that fall on the map."""
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    stops = {}
+    for e in els:
+        t = e.get("tags", {})
+        if e["type"] != "relation" or t.get("route") != "bus" or t.get("ref") not in refs:
+            continue
+        for m in e["members"]:
+            if m["type"] == "node" and m["ref"] in nodes and m.get("role", "").startswith(("platform", "stop")):
+                x, y = area.to_grid(nodes[m["ref"]]["lat"], nodes[m["ref"]]["lon"])
+                if 0 <= x - c0 < W and 0 <= y - r0 < H:
+                    stops.setdefault(t["ref"], {})[m["ref"]] = [round(x - c0, 2), round(y - r0, 2)]
+    return [{"ref": ref, "stops": list(s.values())} for ref, s in stops.items()]
 
 
 def _dam_walls(area: Area, c0: int, r0: int, height, surf, solid, M) -> list[dict]:

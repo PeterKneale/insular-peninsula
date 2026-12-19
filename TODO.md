@@ -1,7 +1,7 @@
 # Street Race todo
 
 ## Doing
-- [ ] A yellow double-decker B1 bus on Condamine Street
+- [ ] Make the Condamine St median drivable: a kerb you bump over, not a wall
 
 ## Next
 - [ ] More Manly Dam signage
@@ -20,6 +20,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] A yellow B1 double-decker that runs up and down Condamine St in the kerb lane and stops at the B-Line stops from OpenStreetMap
 - [x] The Manly Dam wall: concrete, from OpenStreetMap, its crest just above the water with railings, and solid
 - [x] Swamp wallabies in the Manly Dam bush: they graze, hop about and bound away from cars
 - [x] Numbered player markers (1, 2, 3 in each player's colour) on the overview map

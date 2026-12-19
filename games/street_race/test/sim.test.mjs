@@ -382,4 +382,23 @@ check('crashing into traffic sends police after you', ev2.some(e => e.type === '
   check('police can be switched off', !race.npcs.some(n => n.spec.police) && race.cars[0].wanted === 0);
 }
 
+
+{
+  // The B1 double-decker runs on Condamine Street and pulls in at a B-Line stop.
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.clock = 0; race.state = 'racing';
+  for (const c of race.cars) c.frozen = 999;
+  const b = race.npcs.find(n => n.spec.id === 'bline');
+  let onStreet = 0, samples = 0, stopped = false;
+  for (let t = 0; t < 300 && b && !stopped; t += 1 / CFG.physicsHz) {
+    race.step([{}, {}], 1 / CFG.physicsHz);
+    const bus = race.npcs.find(n => n.spec.id === 'bline');
+    samples++;
+    if (race.graph.roads[bus.edge.ri].name === 'Condamine Street') onStreet++;
+    if (bus.dwell > 0) stopped = true;
+  }
+  check('a B1 double-decker runs on Condamine Street', b && onStreet / samples > 0.8, `${(100 * onStreet / Math.max(1, samples)).toFixed(0)}% on Condamine, ${race.graph.lineStops.bline.length} B-Line stops`);
+  check('the B1 stops at a B-Line stop', stopped);
+}
+
 process.exit(failed ? 1 : 0);

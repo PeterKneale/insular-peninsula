@@ -509,6 +509,16 @@ const CAR_SHAPES = {
     [0.12, 0.45, 0.14, -1.62, 2.35, -5.75, 'dark'], [0.12, 0.45, 0.14, 1.62, 2.35, -5.75, 'dark'],
     [0.25, 0.18, 0.08, -1.0, 3.0, -5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 3.0, -5.55, 'flashA'],
     [0.25, 0.18, 0.08, -1.0, 2.6, 5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 2.6, 5.55, 'flashA']],
+  // B-Line double-decker: yellow with dark window bands on both decks, doors on the kerb side.
+  bline: [[2.5, 3.9, 12.5, 0, 2.35, 0, 'body'], [2.53, 0.95, 10.2, 0, 1.95, 0.7, 'glass'], [2.53, 0.95, 11.9, 0, 3.55, 0.05, 'glass'],
+    [2.3, 1.45, 0.06, 0, 1.95, -6.26, 'glass'], [2.3, 0.95, 0.06, 0, 3.55, -6.26, 'glass'], [2.2, 0.8, 0.06, 0, 3.55, 6.26, 'glass'],
+    [1.9, 0.3, 0.07, 0, 4.12, -6.27, 'blineDest'], [1.2, 0.3, 0.07, 0, 4.12, 6.27, 'blineDest'],
+    [0.04, 0.6, 1.2, 1.27, 2.85, -3.8, 'bOne'], [0.04, 0.6, 1.2, -1.27, 2.85, 2.6, 'bOne'], [1.2, 0.6, 0.04, 0, 2.3, 6.27, 'bOne'],
+    [0.05, 2.1, 1.1, -1.26, 1.5, -5.2, 'glass'], [0.05, 2.1, 1.1, -1.26, 1.5, 0.2, 'glass'],
+    [2.52, 0.2, 12.52, 0, 2.75, 0, 'dark'], [2.5, 0.3, 0.14, 0, 0.55, -6.31, 'dark'], [2.5, 0.3, 0.14, 0, 0.55, 6.31, 'dark'],
+    [2.55, 0.95, 1.45, 0, 0.72, -3.9, 'dark'], [2.55, 0.95, 1.45, 0, 0.72, 3.4, 'dark'],
+    [0.12, 0.45, 0.14, -1.62, 2.35, -6.5, 'dark'], [0.12, 0.45, 0.14, 1.62, 2.35, -6.5, 'dark'],
+    [0.25, 0.18, 0.08, -1.0, 1.25, 6.3, 'flashA'], [0.25, 0.18, 0.08, 1.0, 1.25, 6.3, 'flashA']],
   // Pumper: red with a white cab roof, roller-door lockers, a reflective chequer band and rear chevrons.
   firetruck: [[2.5, 2.4, 2.6, 0, 1.65, -3.2, 'body'], [2.52, 0.1, 2.62, 0, 2.9, -3.2, 'white'], [2.3, 1.0, 0.06, 0, 2.15, -4.52, 'glass'],
     [2.54, 0.8, 0.9, 0, 2.2, -3.9, 'glass'], [2.54, 0.6, 0.8, 0, 2.3, -2.6, 'glass'], [1.7, 0.75, 0.06, 0, 1.05, -4.52, 'dark'],
@@ -523,7 +533,7 @@ const CAR_SHAPES = {
 };
 
 // Axle positions along the body for long vehicles (default: one near each end).
-const AXLES = { bus: [-3.2, 2.3], firetruck: [-3.1, 2.55, 3.55] };
+const AXLES = { bus: [-3.2, 2.3], bline: [-3.9, 3.4], firetruck: [-3.1, 2.55, 3.55] };
 
 function patternTex(w, h, draw) {
   const c = document.createElement('canvas');
@@ -554,6 +564,18 @@ const destTex = () => patternTex(256, 40, x => {
   x.fillStyle = '#111'; x.fillRect(0, 0, 256, 40);
   x.fillStyle = '#ffa31a'; x.font = 'bold 28px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText('SCHOOL SPECIAL', 128, 21);
+});
+
+const blineDestTex = () => patternTex(256, 40, x => {
+  x.fillStyle = '#111'; x.fillRect(0, 0, 256, 40);
+  x.fillStyle = '#ffa31a'; x.font = 'bold 28px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('B1 MONA VALE', 128, 21);
+});
+
+const bOneTex = () => patternTex(128, 64, x => {
+  x.fillStyle = '#f7c21b'; x.fillRect(0, 0, 128, 64);
+  x.fillStyle = '#111'; x.font = 'bold 54px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('B1', 64, 35);
 });
 
 const lockerTex = () => patternTex(64, 64, x => {
@@ -638,6 +660,10 @@ export class CarModel {
       m.sky ??= new THREE.MeshLambertMaterial({ color: 0x2f8fd8 });
       m.dest ??= new THREE.MeshBasicMaterial({ map: destTex() });
     }
+    if (type === 'bline') {
+      m.blineDest ??= new THREE.MeshBasicMaterial({ map: blineDestTex() });
+      m.bOne ??= new THREE.MeshLambertMaterial({ map: bOneTex() });
+    }
     if (type === 'firetruck') {
       m.white ??= new THREE.MeshLambertMaterial({ color: 0xf2f2f0 });
       m.chequer ??= new THREE.MeshLambertMaterial({ map: chequerTex() });
@@ -660,7 +686,7 @@ export class CarModel {
     const shape = CAR_SHAPES[type] || CAR_SHAPES.sedan;
     for (const [w, h, l, x, y, z, part] of shape) add(new THREE.BoxGeometry(w, h, l), m[part], x, y, z);
     const [bw, bh, bl, , by] = shape[0];
-    const big = type === 'bus' || type === 'firetruck';
+    const big = type === 'bus' || type === 'bline' || type === 'firetruck';
     const half = bl / 2, lightY = type === 'van' ? 0.75 : big ? 0.95 : by + bh * 0.15;
     add(new THREE.BoxGeometry(bw + 0.04, 0.12, 0.5), m.dark, 0, 0.45, -half + 0.2);
     for (const s of [-1, 1]) {

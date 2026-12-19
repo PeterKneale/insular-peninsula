@@ -96,6 +96,7 @@ export const CARS = [
 export const NPC_VEHICLES = [
   { id: 'bus', name: 'School Bus', top: 20, accel: 5, grip: 0.8, steer: 0.7, tough: 4, mass: 5, offroad: 0, length: 11, width: 2.5, cruise: 11 },
   { id: 'police', name: 'Police', top: 34, accel: 13, grip: 1.2, steer: 1.15, tough: 2.5, mass: 1.4, offroad: 0.3, length: 4.6, width: 1.95, cruise: 12.5, police: true },
+  { id: 'bline', name: 'B-Line', top: 22, accel: 4.5, grip: 0.8, steer: 0.7, tough: 4, mass: 5.5, offroad: 0, length: 12.5, width: 2.5, cruise: 13 },
   { id: 'firetruck', name: 'Fire Truck', top: 24, accel: 6, grip: 0.85, steer: 0.75, tough: 4, mass: 4.5, offroad: 0, length: 9, width: 2.5, cruise: 14, siren: true },
 ];
 export const carSpec = id => CARS.find(c => c.id === id) || NPC_VEHICLES.find(c => c.id === id) || CARS[1];
