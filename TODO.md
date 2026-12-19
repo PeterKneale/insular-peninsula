@@ -20,6 +20,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Talking police (Australian voice where available, with captions) telling you how naughty you are
 - [x] Up to four players: controllers 3 and 4 press A to join; four-way split screen (three players get an overhead view in the spare corner)
 - [x] People spot cars about 2.5 s away and run clear of their path
 - [x] Detailed school bus (Sydney white, navy and sky blue, kerb-side door, destination sign) and fire truck (lockers, chequer band, chevrons, ladder, tandem axle)

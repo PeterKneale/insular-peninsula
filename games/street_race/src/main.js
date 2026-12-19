@@ -370,6 +370,35 @@ function restart() {
   lastBeep = null;
 }
 
+const COP_LINES = {
+  crash: ['Oi! We saw that crash. Pull over!', 'Police! Stop the car right now!', 'That was very naughty. Pull over!'],
+  people: ['Oi! Watch out for the people!', 'You nearly hit someone! Pull over, you naughty driver!', 'Mind the people! Pull over now!'],
+  chase: ['You are being very naughty!', 'Naughty, naughty! Pull over!', 'Slow down, you naughty driver!', 'We will catch you, you cheeky thing!',
+    'This is the police. Stop being naughty!', 'Pull over, mate!', 'Naughty driving is not allowed in Manly Vale!'],
+  busted: ['Naughty! You have been very naughty today.', 'Gotcha! That was very naughty driving.', 'Naughty! No more crashing, okay?'],
+  escaped: ['They got away. This time!', 'Where did they go?'],
+};
+const copSaid = [0, 0, 0, 0];
+
+// The police speak with an Australian voice where the browser has one, and the words show on screen.
+function copSays(k, kind) {
+  const list = COP_LINES[kind], line = list[Math.floor(Math.random() * list.length)];
+  copSaid[k] = performance.now();
+  const hud = huds[k];
+  hud.cop.textContent = line;
+  hud.cop.style.opacity = 1;
+  clearTimeout(hud.copTimer);
+  hud.copTimer = setTimeout(() => (hud.cop.style.opacity = 0), 3200);
+  const synth = window.speechSynthesis;
+  if (!synth) return;
+  const u = new SpeechSynthesisUtterance(line), voices = synth.getVoices();
+  u.voice = voices.find(v => v.lang === 'en-AU') || voices.find(v => v.lang.startsWith('en')) || null;
+  u.rate = 1.05;
+  u.pitch = 0.8;
+  synth.cancel();
+  synth.speak(u);
+}
+
 function handleEvents(events) {
   for (const e of events) {
     if (e.type === 'crash') {
@@ -380,12 +409,15 @@ function handleEvents(events) {
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
     } else if (e.type === 'wanted') {
       flash(e.car, e.why === 'people' ? 'POLICE! Mind the people' : 'POLICE!', '#4da3ff');
+      copSays(e.car, e.why === 'people' ? 'people' : 'crash');
       sound.tone(e.car, 520, 0.25, 'square', 0.08);
       rumble(e.car, 0.5, 300);
     } else if (e.type === 'busted') {
+      copSays(e.car, 'busted');
       sound.tone(e.car, 180, 0.5, 'sawtooth', 0.1);
       rumble(e.car, 0.8, 500);
     } else if (e.type === 'escaped') {
+      copSays(e.car, 'escaped');
       flash(e.car, 'GOT AWAY!', '#7dff8a');
     } else if (e.type === 'treehit' || e.type === 'treefall') {
       const car = carById(e.car), t = race.trees[e.tree], y = ground.heightAt(t.x, t.z);
@@ -564,12 +596,13 @@ function makeHud(i) {
     <div class="arrow"></div><div class="dist"></div>
     <div class="flash"></div>
     <div class="wanted" style="display:none"></div>
+    <div class="cop"></div>
     <div class="select"></div>
     <div class="stats"><div class="speed"></div><div class="bar"><div></div></div><div class="boost"><div></div><span>BOOST</span></div><div class="cp"></div><div class="time"></div></div>
     <canvas class="mini" width="220" height="200"></canvas>`;
   document.body.appendChild(el);
   const q = s => el.querySelector(s);
-  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'), wanted: q('.wanted'),
+  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'), wanted: q('.wanted'), cop: q('.cop'),
     speed: q('.speed'), select: q('.select'), bar: q('.bar div'), boost: q('.boost div'), boostBox: q('.boost'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
 }
 
@@ -632,6 +665,9 @@ function updateHud(i, car, input) {
     hud.flash.style.opacity = 1;
   }
   hud.wanted.style.display = car.wanted > 0 ? '' : 'none';
+  // Close behind you, the police keep telling you off.
+  const cop = car.wanted > 0 && race.npcs.find(n => n.chase === i && Math.hypot(n.x - car.x, n.z - car.z) < 90);
+  if (cop && !paused && performance.now() - copSaid[i] > 6500) copSays(i, 'chase');
   hud.wanted.className = `wanted${Math.floor(performance.now() / 250) % 2 ? ' alt' : ''}`;
   if (car.wanted > 0) hud.wanted.textContent = `POLICE CHASE · ${Math.ceil(car.wanted)}`;
 
