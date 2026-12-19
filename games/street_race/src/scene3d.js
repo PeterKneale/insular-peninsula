@@ -333,28 +333,52 @@ function numberTexture(n) {
 // Body boxes per car type: [width, height, length, x, y, z, part] where part is body, glass or dark.
 const CAR_SHAPES = {
   sedan: [[1.9, 0.55, 4.2, 0, 0.62, 0, 'body'], [1.62, 0.5, 2.0, 0, 1.12, 0.25, 'body'], [1.66, 0.38, 1.7, 0, 1.12, 0.25, 'glass'],
-    [1.9, 0.06, 0.6, 0, 1.38, 0.25, 'stripe']],
+    [1.9, 0.06, 0.6, 0, 1.38, 0.25, 'stripe'], [1.6, 0.12, 0.06, 0, 0.62, -2.12, 'chrome']],
   hatch: [[1.8, 0.6, 3.8, 0, 0.64, 0, 'body'], [1.6, 0.58, 2.1, 0, 1.2, 0.45, 'body'], [1.64, 0.42, 1.9, 0, 1.2, 0.45, 'glass'],
-    [1.8, 0.06, 0.6, 0, 1.5, 0.45, 'stripe']],
+    [1.5, 0.06, 0.35, 0, 1.52, 1.45, 'dark'], [1.8, 0.05, 3.82, 0, 0.5, 0, 'stripe']],
   sports: [[1.95, 0.42, 4.4, 0, 0.52, 0, 'body'], [1.5, 0.38, 1.7, 0, 0.9, 0.35, 'body'], [1.54, 0.3, 1.5, 0, 0.9, 0.35, 'glass'],
     [0.1, 0.3, 0.1, -0.7, 0.85, 1.95, 'dark'], [0.1, 0.3, 0.1, 0.7, 0.85, 1.95, 'dark'], [1.9, 0.06, 0.45, 0, 1.02, 2.0, 'body'],
-    [1.95, 0.05, 0.5, 0, 0.74, -0.9, 'stripe']],
+    [0.5, 0.12, 0.7, 0, 0.78, -1.2, 'dark'], [0.22, 0.02, 4.42, -0.3, 0.735, 0, 'stripe'], [0.22, 0.02, 4.42, 0.3, 0.735, 0, 'stripe'],
+    [0.22, 0.02, 1.72, -0.3, 1.1, 0.35, 'stripe'], [0.22, 0.02, 1.72, 0.3, 1.1, 0.35, 'stripe']],
   ute: [[1.9, 0.6, 4.6, 0, 0.68, 0, 'body'], [1.75, 0.62, 1.7, 0, 1.28, -0.55, 'body'], [1.79, 0.42, 1.5, 0, 1.3, -0.55, 'glass'],
     [0.08, 0.38, 1.9, -0.91, 1.17, 1.3, 'body'], [0.08, 0.38, 1.9, 0.91, 1.17, 1.3, 'body'], [1.9, 0.38, 0.08, 0, 1.17, 2.26, 'body'],
-    [1.74, 0.02, 1.8, 0, 0.99, 1.3, 'dark']],
+    [1.74, 0.02, 1.8, 0, 0.99, 1.3, 'dark'], [0.08, 0.7, 0.08, -0.8, 1.35, 0.4, 'chrome'], [0.08, 0.7, 0.08, 0.8, 1.35, 0.4, 'chrome'],
+    [1.68, 0.08, 0.08, 0, 1.7, 0.4, 'chrome'], [1.3, 0.12, 0.15, 0, 1.65, -1.0, 'light'], [1.7, 0.45, 0.08, 0, 0.72, -2.38, 'chrome']],
   van: [[1.95, 1.75, 4.7, 0, 1.2, 0, 'body'], [1.8, 0.6, 0.06, 0, 1.6, -2.36, 'glass'], [1.99, 0.5, 1.0, 0, 1.6, -1.6, 'glass'],
-    [1.99, 0.18, 3.2, 0, 1.25, 0.6, 'stripe']],
+    [1.99, 0.18, 3.2, 0, 1.25, 0.6, 'stripe'], [0.06, 0.06, 3.2, -0.8, 2.12, 0.5, 'chrome'], [0.06, 0.06, 3.2, 0.8, 2.12, 0.5, 'chrome'],
+    [1.66, 0.05, 0.06, 0, 2.12, -1.0, 'chrome'], [1.66, 0.05, 0.06, 0, 2.12, 2.0, 'chrome'], [0.42, 0.04, 2.6, 0.45, 2.17, 0.5, 'chrome']],
 };
 
+function numberTex(n) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  if (x) {
+    x.fillStyle = '#fff';
+    x.beginPath(); x.arc(64, 64, 62, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#111';
+    x.font = 'bold 92px system-ui, sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(String(n), 64, 70);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class CarModel {
-  constructor(scene3, colour, type = 'sedan') {
+  constructor(scene3, colour, type = 'sedan', { number = null } = {}) {
     this.colour = new THREE.Color(colour);
+    this.numberMat = number ? new THREE.MeshLambertMaterial({ map: numberTex(number), transparent: true }) : null;
     this.body = new THREE.MeshLambertMaterial({ color: this.colour.clone() });
     this.mats = {
       body: this.body,
       dark: new THREE.MeshLambertMaterial({ color: 0x1c1c1f }),
       glass: new THREE.MeshLambertMaterial({ color: 0x223344 }),
       stripe: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+      chrome: new THREE.MeshLambertMaterial({ color: 0xc9ced4 }),
+      light: new THREE.MeshBasicMaterial({ color: 0xffc04a }),
     };
     this.group = new THREE.Group();
     scene3.add(this.group);
@@ -379,7 +403,20 @@ export class CarModel {
     const r = type === 'van' || type === 'ute' ? 0.4 : 0.36;
     const wheel = new THREE.CylinderGeometry(r, r, 0.3, 12).rotateZ(Math.PI / 2);
     const wz = half - (type === 'sports' ? 0.85 : 0.75);
-    for (const [x, z] of [[-1, -wz], [1, -wz], [-1, wz], [1, wz]]) add(wheel, m.dark, x * (bw / 2 - 0.05), r, z);
+    const hub = new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.04, 12).rotateZ(Math.PI / 2);
+    for (const [x, z] of [[-1, -wz], [1, -wz], [-1, wz], [1, wz]]) {
+      add(wheel, m.dark, x * (bw / 2 - 0.05), r, z);
+      add(hub, m.chrome, x * (bw / 2 + 0.11), r, z);
+    }
+    if (this.numberMat) {
+      const roof = type === 'van' ? shape[0] : shape[1], disc = new THREE.CircleGeometry(0.34, 24);
+      const top = add(disc, this.numberMat, 0, roof[4] + roof[1] / 2 + 0.015, roof[5]);
+      top.rotation.x = -Math.PI / 2;
+      for (const sd of [-1, 1]) {
+        const door = add(disc, this.numberMat, sd * (bw / 2 + 0.012), type === 'van' ? 0.9 : by, type === 'van' ? 0.4 : 0);
+        door.rotation.y = sd * Math.PI / 2;
+      }
+    }
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(bw + 0.5, bl + 0.6).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
     shadow.position.y = 0.04;

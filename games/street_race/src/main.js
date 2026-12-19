@@ -48,7 +48,7 @@ let treeView = null;
 let critters = null;
 const fallDirs = new Map();
 await buildVisuals('');
-const models = PLAYER_COLOURS.map(c => new CarModel(scene3, c));
+const models = PLAYER_COLOURS.map((c, i) => new CarModel(scene3, c, 'sedan', { number: i + 1 }));
 const particles = new Particles(scene3);
 const skids = new SkidMarks(scene3);
 const npcModels = new Map();
