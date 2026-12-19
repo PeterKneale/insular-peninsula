@@ -1,11 +1,10 @@
 # Street Race todo
 
 ## Doing
+- [ ] Optional third and fourth players (four-way split screen)
 
 ## Next
-- [ ] People notice cars coming from further away and run out of the way, not just a last-second jump
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
-- [ ] Optional third and fourth players (four-way split screen)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
 - [ ] Extend the map about 2 km further out in every direction
@@ -20,6 +19,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] People spot cars about 2.5 s away and run clear of their path
 - [x] Detailed school bus (Sydney white, navy and sky blue, kerb-side door, destination sign) and fire truck (lockers, chequer band, chevrons, ladder, tandem axle)
 - [x] One player mode: lock in, then press A again to race solo in full screen with any controller or keys
 - [x] Home icon over the start / finish and on the minimap

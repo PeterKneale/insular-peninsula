@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const COUNT = 26, WALK = [1.0, 1.5], RUN = 4.2, LOOK = 32, DODGE = 6;
+const COUNT = 26, WALK = [1.0, 1.5], RUN = 4.2, LOOK = 32, DODGE = 6, WARN = 2.5, CLEAR = 4.5;
 const SHIRTS = [0x2b5fa8, 0xc23b3b, 0xf2f2f2, 0x2e7d4f, 0xf0b429, 0x6b4c9a, 0x222222, 0xe07b39, 0x77a6c9];
 const PANTS = [0x2a3446, 0x1b1b1b, 0x6b5a45, 0x3e5f8a, 0x8a8a8a];
 const SKIN = [0xf1c9a5, 0xd9a47a, 0xa86b45, 0x6e4529, 0xe8b98f];
@@ -101,11 +101,35 @@ export class People {
     return null;
   }
 
-  // Returns people who had to jump clear this frame.
+  // A car that will pass within CLEAR metres in the next WARN seconds, with its miss distance and side.
+  incoming(p, cars) {
+    let best = null;
+    for (const c of cars) {
+      if (c.speed < 5) continue;
+      const rx = p.x - c.x, rz = p.z - c.z, t = (rx * c.vx + rz * c.vz) / (c.speed * c.speed);
+      if (t <= 0 || t > WARN) continue;
+      const cross = (rx * c.vz - rz * c.vx) / c.speed, miss = Math.abs(cross);
+      if (miss < CLEAR - 1 && (!best || t < best.t)) best = { c, t, miss, side: cross >= 0 ? -1 : 1 };
+    }
+    return best;
+  }
+
+  // Returns people who had a close call this frame.
   update(dt, cars) {
     const jumped = [];
     for (const p of this.people) {
       p.t += dt;
+      const seen = p.mode === 'dodge' || p.mode === 'flee' ? null : this.incoming(p, cars);
+      if (seen) {
+        const { c, miss } = seen, sx = -c.vz / c.speed, sz = c.vx / c.speed;
+        let side = seen.side;
+        const far = CLEAR + 1 - miss, free = s => !this.ground.blocked(p.x + sx * s * far, p.z + sz * s * far);
+        if (!free(side) && free(-side) && miss < 1) side = -side;
+        p.mode = 'flee';
+        p.hop = 0;
+        p.fleeTo = [p.x + sx * side * far, p.z + sz * side * far];
+        if (miss < 1.2) { p.scaredBy = c; jumped.push(p); }
+      }
       const threat = cars.find(c => {
         const rx = p.x - c.x, rz = p.z - c.z, d = Math.hypot(rx, rz);
         return c.speed > 3 && d < DODGE && (rx * c.vx + rz * c.vz) / (d * c.speed || 1) > 0.3;
@@ -121,7 +145,17 @@ export class People {
         jumped.push(p);
       }
       let speed = 0;
-      if (p.mode === 'dodge') {
+      if (p.mode === 'flee') {
+        p.hop += dt;
+        const dx = p.fleeTo[0] - p.x, dz = p.fleeTo[1] - p.z, d = Math.hypot(dx, dz);
+        speed = RUN * 1.25;
+        if (d > 0.2) {
+          const step = Math.min(d, speed * dt), nx = p.x + dx / d * step, nz = p.z + dz / d * step;
+          p.heading = Math.atan2(dx, -dz);
+          if (!this.ground.blocked(nx, nz)) { p.x = nx; p.z = nz; }
+        }
+        if (d <= 0.2 || p.hop > 2.5) this.rejoin(p);
+      } else if (p.mode === 'dodge') {
         p.hop += dt;
         const k = Math.min(1, p.hop / 0.45);
         p.x = p.from[0] + (p.dodgeTo[0] - p.from[0]) * k;
