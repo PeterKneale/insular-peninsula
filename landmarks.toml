@@ -104,3 +104,15 @@ name = "UNSW\nWater Research\nLaboratory"
 area_osm_way = 182689240  # the university's King Street site
 road = "King Street"
 colours = ["#1d2b4f", "#ffffff"]
+
+[[entry_sign]]
+name = "David Thomas\nReserve"
+area_osm_way = 23051471  # David Thomas Playing Fields
+road = "Campbell Parade"
+colours = ["#24603a", "#ffffff"]
+
+[[entry_sign]]
+name = "David Thomas\nReserve"
+area_osm_way = 23051471
+road = "Sloane Crescent"
+colours = ["#24603a", "#ffffff"]
