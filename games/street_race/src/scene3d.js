@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { CFG } from './config.js';
 import { fwd, right } from './sim.js';
 
-export const PLAYER_COLOURS = [0x2f7bff, 0xff3b30];
-export const PLAYER_LAYERS = [1, 2];
+export const PLAYER_COLOURS = [0x2f7bff, 0xff3b30, 0x2fd36b, 0xffc21a];
+export const PLAYER_LAYERS = [1, 2, 3, 4];
 const TERRAIN_STEP = 2;
 
 export function buildWorld(scene3, data, ground, groundTex) {

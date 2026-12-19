@@ -1,5 +1,5 @@
 // Synthesised engine, crash, horn and countdown sounds; player 1 on the left speaker, player 2 on the right.
-const PAN = [-0.7, 0.7];
+const PAN = [-0.7, 0.7, -0.7, 0.7];
 
 export class Sound {
   constructor() {
@@ -14,7 +14,7 @@ export class Sound {
       return n;
     });
     this.engines = this.pans.map(pan => this.engine(pan));
-    this.solo = false;
+    this.players = 0;
     const resume = () => this.ctx.resume();
     addEventListener('keydown', resume);
     addEventListener('pointerdown', resume);
@@ -82,12 +82,11 @@ export class Sound {
     s.g.gain.setTargetAtTime(level * 0.09, t, 0.1);
   }
 
-  // One player: their sounds come from the middle and seat 2 goes quiet.
-  setSolo(on) {
-    if (on === this.solo) return;
-    this.solo = on;
-    this.pans[0].pan.value = on ? 0 : PAN[0];
-    this.pans[1].pan.value = on ? 0 : PAN[1];
+  // One player hears everything from the middle; otherwise left and right columns of the screen.
+  setPlayers(n) {
+    if (n === this.players) return;
+    this.players = n;
+    this.pans.forEach((p, i) => { p.pan.value = n === 1 ? 0 : PAN[i]; });
   }
 
   get blocked() {

@@ -337,4 +337,17 @@ const aimAt = (car, t, back) => {
   check('two players again after a solo race', race.cars.length === 2);
 }
 
+{
+  // Four players: a two-by-two grid, all distinct places, everyone gets going.
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.reset(['sedan', 'van', 'hatch', 'sports']);
+  const c = race.cars, gaps = [];
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) gaps.push(Math.hypot(c[a].x - c[b].x, c[a].z - c[b].z));
+  check('four players start in a grid without overlapping', c.length === 4 && Math.min(...gaps) > 4, `closest ${Math.min(...gaps).toFixed(1)} m`);
+  run(race, [0, 1, 2, 3].map(() => ({ throttle: 1 })), CFG.countdown + 4);
+  const places = c.map(car => race.placeOf(car)).sort();
+  check('four players: places 1st to 4th', places.join() === '1,2,3,4', places.join());
+  check('four players all moving', c.every(car => car.speed > 3 || car.wrecked > 0), c.map(car => car.speed.toFixed(0)).join(' '));
+}
+
 process.exit(failed ? 1 : 0);

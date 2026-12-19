@@ -9,6 +9,10 @@
   .half { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; }
   .half.p0 { left: 0; } .half.p1 { right: 0; }
   .solo .half.p0 { width: 100%; } .solo .half.p1, .solo .divider { display: none; }
+  .quad .stats, .quad .mini, .quad .select, .quad .place, .quad .flash, .quad .wanted { zoom: 0.72; }
+  .quad .divider { display: block; }
+  .hdivider { display: none; position: absolute; top: 50%; left: 0; right: 0; height: 3px; margin-top: -1px; background: #111; z-index: 2; }
+  .quad .hdivider { display: block; }
   .divider { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #111; }
   .tag { position: absolute; top: 12px; left: 14px; font-weight: 800; font-size: 18px; text-shadow: 0 1px 3px #000; }
   .place { position: absolute; top: 8px; right: 16px; font-weight: 900; font-size: 44px; text-shadow: 0 2px 6px #000; }
@@ -65,7 +69,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div class="divider"></div>
+<div class="divider"></div><div class="hdivider"></div>
 <div id="centre"></div>
 <div id="toast"></div>
 <div id="hint">Pad: triggers gas/brake · stick steer · A handbrake · X boost · B horn · Y last checkpoint · Menu pause<br>

@@ -172,10 +172,13 @@ export class Race {
   reset(choices) {
     const { start } = this.course;
     const [fx, fz] = fwd(start.heading), [rx, rz] = right(start.heading);
-    // Two abreast, a few metres behind the line; player 1 on the left.
+    // Two abreast in rows behind the line; player 1 front left.
     if (choices) this.choices = choices;
-    this.cars = ((this.choices?.length ?? 2) === 1 ? [0] : [-1, 1]).map((side, id) =>
-      new Car(id, start.x - fx * 8 + rx * side * 2.2, start.z - fz * 8 + rz * side * 2.2, start.heading, this.choices?.[id]));
+    const n = this.choices?.length ?? 2;
+    this.cars = Array.from({ length: n }, (_, id) => {
+      const side = n === 1 ? 0 : id % 2 ? 1 : -1, back = 8 + Math.floor(id / 2) * 7;
+      return new Car(id, start.x - fx * back + rx * side * 2.2, start.z - fz * back + rz * side * 2.2, start.heading, this.choices?.[id]);
+    });
     this.state = 'countdown';
     this.clock = -CFG.countdown;
     this.winner = null;
@@ -316,7 +319,7 @@ export class Race {
     const live = this.state !== 'countdown';
     for (const car of this.cars) if (car.wanted > 0 && (car.wanted -= dt) <= 0) this.events.push({ type: 'escaped', car: car.id });
     this.cars.forEach((car, i) => this.drive(car, inputs[i] || {}, live ? dt : 0, dt));
-    if (live && this.cars[1]) this.bump(this.cars[0], this.cars[1]);
+    if (live) for (let a = 0; a < this.cars.length; a++) for (let b = a + 1; b < this.cars.length; b++) this.bump(this.cars[a], this.cars[b]);
     if (this.npcs.length) this.stepTraffic(dt);
     for (const car of this.cars) {
       if (live && car.wrecked <= 0) this.vertical(car, dt);
@@ -642,8 +645,9 @@ export class Race {
     const to = cps[Math.min(car.next, cps.length - 1)];
     const heading = Math.atan2(to.x - from.x, -(to.z - from.z));
     const [rx, rz] = right(heading);
-    const side = this.cars.length === 1 ? 0 : car.id === 0 ? -2.2 : 2.2;
-    car.place(from.x + rx * side, from.z + rz * side, heading);
+    const side = this.cars.length === 1 ? 0 : car.id % 2 ? 2.2 : -2.2, back = Math.floor(car.id / 2) * 6;
+    const [fx, fz] = fwd(heading);
+    car.place(from.x + rx * side - fx * back, from.z + rz * side - fz * back, heading);
     if (repaired) car.health = 100;
     car.wrecked = 0;
     this.events.push({ type: 'respawn', car: car.id });
@@ -689,8 +693,7 @@ export class Race {
   }
 
   placeOf(car) {
-    const other = this.cars[1 - car.id];
-    if (!other) return 1;
-    return this.progressScore(car) >= this.progressScore(other) ? 1 : 2;
+    const mine = this.progressScore(car);
+    return 1 + this.cars.filter(o => o !== car && (this.progressScore(o) > mine || (this.progressScore(o) === mine && o.id < car.id))).length;
   }
 }

@@ -6,8 +6,9 @@ import { Ground, Race, fwd } from './sim.js';
 import { Sound } from './sound.js';
 
 const DATA = new URL('../../data/gamedata/manly_vale/', location.href);
-const NAMES = ['Player 1', 'Player 2'];
-const CSS_COLOURS = ['#4f93ff', '#ff5a4f'];
+const NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4'];
+const CSS_COLOURS = ['#4f93ff', '#ff5a4f', '#3ee07a', '#ffd23a'];
+const SEATS = 4;
 
 const loading = document.getElementById('loading');
 const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin', 'ground.jpg'];
@@ -55,16 +56,21 @@ const particles = new Particles(scene3);
 const skids = new SkidMarks(scene3);
 const npcModels = new Map();
 const carById = id => (id < 100 ? race.cars[id] : race.npcs.find(n => n.id === id));
-const nearestSeat = (x, z) => { const d = race.cars.map(c => Math.hypot(c.x - x, c.z - z)); return d.length < 2 || d[0] <= d[1] ? 0 : 1; };
-const rumble = (i, ...a) => (players === 1 ? [0, 1].forEach(k => controls.rumble(k, ...a)) : controls.rumble(i, ...a));
-// A solo player can drive with either controller or either set of keys.
-const merge = (a, b) => {
+const nearestSeat = (x, z) => {
+  let best = 0;
+  race.cars.forEach((c, i) => { if (Math.hypot(c.x - x, c.z - z) < Math.hypot(race.cars[best].x - x, race.cars[best].z - z)) best = i; });
+  return best;
+};
+// Car k is driven from seat lineup[k]; rumble the pad in that seat, or every pad for a solo player.
+const rumble = (k, ...a) => (race.cars.length === 1 ? [0, 1, 2, 3].forEach(s => controls.rumble(s, ...a)) : controls.rumble(lineup[k], ...a));
+// A solo player can drive with any controller or either set of keys.
+const merge = list => list.reduce((a, b) => {
   const s = { ...a, name: a.name || b.name };
   for (const k of ['throttle', 'brake']) s[k] = Math.max(a[k], b[k]);
   s.steer = a.steer || b.steer;
   for (const k of ['handbrake', 'boost', 'reset', 'horn', 'start', 'view', 'a']) s[k] = a[k] || b[k];
   return s;
-};
+});
 
 function syncNpcModels() {
   const live = new Set();
@@ -203,7 +209,7 @@ function streetIndex(roads) {
   };
 }
 
-const huds = [0, 1].map(i => makeHud(i));
+const huds = [0, 1, 2, 3].map(i => makeHud(i));
 const centre = document.getElementById('centre');
 let minimapBase = makeMinimapBase();
 loading.remove();
@@ -211,28 +217,32 @@ watchWorld();
 
 let paused = false;
 let selecting = true;
-let players = 2;
-const picks = [1, 1];
-let soloPick = 1;
-const ready = [false, false];
-const selPrev = [0, 0];
+// Seats 1 and 2 are always on the selection screen (keyboard or pad); 3 and 4 join with a controller.
+const joined = [true, true, false, false];
+let lineup = [0, 1];
+const picks = [1, 1, 0, 3];
+const ready = [false, false, false, false];
+const selPrev = [0, 0, 0, 0];
 let last = performance.now();
 let acc = 0;
 let lastBeep = null;
-const snap = [true, true];
-const flashUntil = [0, 0];
+const snap = [true, true, true, true];
+const flashUntil = [0, 0, 0, 0];
+let layoutKey = '';
 
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  const raw = controls.poll();
-  const inputs = players === 1 && !selecting ? [merge(raw[0], raw[1])] : raw;
-  handleMeta(inputs);
-  document.body.classList.toggle('solo', players === 1 && !selecting);
-  sound.setSolo(players === 1 && !selecting);
-  if (players === 1 && !selecting) {
-    sound.update(1, 0, 0, false);
-    sound.skid(1, 0);
+  const raw = controls.poll(), wasSelecting = selecting;
+  if (selecting) handleSelect(raw);
+  const inputs = !selecting && lineup.length === 1 ? [merge(raw)] : lineup.map(s => raw[s]);
+  if (!wasSelecting) handleMeta(inputs);
+  else if (raw.some(s => s.view)) controls.swapped = !controls.swapped;
+  layout(race.cars.length);
+  for (let k = race.cars.length; k < SEATS; k++) {
+    sound.update(k, 0, 0, false);
+    sound.skid(k, 0);
+    sound.siren(k, 0);
   }
 
   if (!paused && !selecting) {
@@ -250,7 +260,7 @@ function frame(now) {
   if (!selecting) countdownBeeps();
 
   race.cars.forEach((car, i) => {
-    models[i].setType(selecting ? CARS[picks[i]].id : car.spec.id);
+    models[i].setType(selecting ? CARS[picks[lineup[i]]].id : car.spec.id);
     models[i].update(car);
     sound.update(i, car.speed, car.wrecked > 0 ? 0 : inputs[i].throttle, car.wrecked <= 0 && !paused);
     if (!paused) emitDamage(car, dt);
@@ -280,7 +290,6 @@ function frame(now) {
   }
   handleEvents(race.events.splice(seen));
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
-    const d = race.cars.map(c => Math.hypot(c.x - b.x, c.z - b.z));
     sound.squawk(nearestSeat(b.x, b.z));
   }
   for (const i of treeView?.update(paused ? 0 : dt) || []) {
@@ -299,35 +308,45 @@ function frame(now) {
 
 function handleMeta(inputs) {
   if (inputs.some(s => s.view)) controls.swapped = !controls.swapped;
-  if (selecting) {
-    handleSelect(inputs);
-  } else if (race.state === 'over') {
+  if (race.state === 'over') {
     if (inputs.some(s => s.start || s.a)) backToSelect();
   } else if (inputs.some(s => s.start)) {
     paused = !paused;
   }
 }
 
-function handleSelect(inputs) {
-  inputs.forEach((s, i) => {
-    const dir = s.steer > 0.6 ? 1 : s.steer < -0.6 ? -1 : 0;
-    if (!ready[i] && dir && dir !== selPrev[i]) {
-      picks[i] = (picks[i] + dir + CARS.length) % CARS.length;
-      models[i].setType(CARS[picks[i]].id);
-      sound.tone(i, 330 + picks[i] * 60, 0.06, 'square', 0.06);
+function handleSelect(raw) {
+  let go = false;
+  raw.forEach((s, seat) => {
+    if (!joined[seat]) {
+      if (controls.pads[seat] && (s.a || s.start)) {
+        joined[seat] = true;
+        sound.checkpoint(0);
+        restart();
+      }
+      return;
     }
-    selPrev[i] = dir;
-    if ((s.a || s.start) && ready[i] && !ready[1 - i]) {
-      players = 1;
-      soloPick = picks[i];
-    } else if ((s.a || s.start) && !ready[i]) {
-      ready[i] = true;
-      sound.checkpoint(i);
-    } else if (s.horn && ready[i]) {
-      ready[i] = false;
+    const k = lineup.indexOf(seat), dir = s.steer > 0.6 ? 1 : s.steer < -0.6 ? -1 : 0;
+    if (!ready[seat] && dir && dir !== selPrev[seat]) {
+      picks[seat] = (picks[seat] + dir + CARS.length) % CARS.length;
+      sound.tone(k, 330 + picks[seat] * 60, 0.06, 'square', 0.06);
+    }
+    selPrev[seat] = dir;
+    if ((s.a || s.start) && ready[seat]) {
+      go = true;
+    } else if ((s.a || s.start) && !ready[seat]) {
+      ready[seat] = true;
+      sound.checkpoint(k);
+    } else if (s.horn && ready[seat]) {
+      ready[seat] = false;
+    } else if (s.horn && seat >= 2) {
+      joined[seat] = false;
+      restart();
     }
   });
-  if (ready.every(Boolean) || players === 1) {
+  // Everyone shown is ready, or a ready player pressed A again to go without the rest.
+  if (joined.every((j, seat) => !j || ready[seat]) || go) {
+    lineup = ready.flatMap((r, seat) => (r ? [seat] : []));
     selecting = false;
     restart();
   }
@@ -335,13 +354,13 @@ function handleSelect(inputs) {
 
 function backToSelect() {
   selecting = true;
-  players = 2;
   ready.fill(false);
   restart();
 }
 
 function restart() {
-  race.reset(players === 1 ? [CARS[soloPick].id] : picks.map(p => CARS[p].id));
+  if (selecting) lineup = joined.flatMap((j, seat) => (j ? [seat] : []));
+  race.reset(lineup.map(seat => CARS[picks[seat]].id));
   skids.clear();
   treeView?.reset();
   fallDirs.clear();
@@ -455,6 +474,34 @@ function emitDamage(car, dt) {
   if (surf.max < 1 && car.speed > 6 && Math.random() < dt * car.speed) particles.emit(car.x - fx * 2, car.y + 0.3, car.z - fz * 2, 'dust');
 }
 
+const overview = new THREE.PerspectiveCamera(50, 1, 1, 2000);
+
+// Screen rectangles in WebGL pixels (origin bottom left): full, side by side, or quarters.
+function viewRects(n, w, h) {
+  if (n <= 1) return [{ x: 0, y: 0, w, h }];
+  if (n === 2) return [0, 1].map(i => ({ x: i * w / 2, y: 0, w: w / 2, h }));
+  return [0, 1, 2, 3].map(i => ({ x: (i % 2) * w / 2, y: i < 2 ? h / 2 : 0, w: w / 2, h: h / 2 }));
+}
+
+// HUD boxes, dividers and speaker panning follow the number of cars on screen.
+function layout(n) {
+  const key = `${n}`;
+  if (key === layoutKey) return;
+  layoutKey = key;
+  document.body.classList.toggle('solo', n === 1);
+  document.body.classList.toggle('quad', n >= 3);
+  huds.forEach((hud, k) => {
+    const st = hud.el.style;
+    st.display = k < n ? '' : 'none';
+    st.left = n <= 1 ? '0' : `${(k % 2) * 50}%`;
+    st.width = n <= 1 ? '100%' : '50%';
+    st.top = n >= 3 && k >= 2 ? '50%' : '0';
+    st.height = n >= 3 ? '50%' : '100%';
+    st.right = st.bottom = 'auto';
+  });
+  sound.setPlayers(n);
+}
+
 function render(dt) {
   const w = innerWidth, h = innerHeight;
   if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
@@ -463,18 +510,18 @@ function render(dt) {
     canvas.style.height = h + 'px';
   }
   renderer.setScissorTest(true);
-  const vw = w / race.cars.length;
+  const rects = viewRects(race.cars.length, w, h);
   race.cars.forEach((car, i) => {
-    const cam = cameras[i], [fx, fz] = fwd(car.heading);
+    const cam = cameras[i], r = rects[i], [fx, fz] = fwd(car.heading);
     if (selecting) {
       const a = performance.now() * 0.0004 + i * Math.PI;
       cam.position.set(car.x + Math.sin(a) * 7, car.y + 2.4, car.z + Math.cos(a) * 7);
       cam.lookAt(car.x, car.y + 0.9, car.z);
       cam.fov = 55;
-      cam.aspect = vw / h;
+      cam.aspect = r.w / r.h;
       cam.updateProjectionMatrix();
-      renderer.setViewport(i * vw, 0, vw, h);
-      renderer.setScissor(i * vw, 0, vw, h);
+      renderer.setViewport(r.x, r.y, r.w, r.h);
+      renderer.setScissor(r.x, r.y, r.w, r.h);
       renderer.render(scene3, cam);
       snap[i] = true;
       return;
@@ -485,14 +532,25 @@ function render(dt) {
     if (snap[i]) cam.position.copy(want);
     else cam.position.lerp(want, 1 - Math.exp(-dt * 5));
     cam.lookAt(car.x + fx * 5, car.y + 1.4, car.z + fz * 5);
-    cam.aspect = vw / h;
+    cam.aspect = r.w / r.h;
     cam.fov += ((car.boosting > 0 ? 80 : 68) - cam.fov) * (1 - Math.exp(-dt * 4));
     cam.updateProjectionMatrix();
-    renderer.setViewport(i * vw, 0, vw, h);
-    renderer.setScissor(i * vw, 0, vw, h);
+    renderer.setViewport(r.x, r.y, r.w, r.h);
+    renderer.setScissor(r.x, r.y, r.w, r.h);
     renderer.render(scene3, cam);
     snap[i] = false;
   });
+  // Three players: the spare quarter shows the whole race from above.
+  if (race.cars.length === 3) {
+    const r = rects[3], p = race.course.path, cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
+    overview.position.set(cx, 420, cz + 160);
+    overview.lookAt(cx, 0, cz);
+    overview.aspect = r.w / r.h;
+    overview.updateProjectionMatrix();
+    renderer.setViewport(r.x, r.y, r.w, r.h);
+    renderer.setScissor(r.x, r.y, r.w, r.h);
+    renderer.render(scene3, overview);
+  }
 }
 
 function makeHud(i) {
@@ -526,15 +584,15 @@ function flash(i, text, colour) {
 const STATS = [['Speed', c => c.top], ['Acceleration', c => c.accel], ['Handling', c => c.grip * c.steer], ['Toughness', c => c.tough]];
 
 function selectPanel(i) {
-  const c = CARS[picks[i]];
+  const seat = lineup[i], c = CARS[picks[seat]];
   const bars = STATS.map(([label, f]) => {
     const vals = CARS.map(f), lo = Math.min(...vals), hi = Math.max(...vals);
     const pct = 20 + 80 * (f(c) - lo) / (hi - lo || 1);
     return `<div class="stat"><span>${label}</span><div><div style="width:${pct.toFixed(0)}%"></div></div></div>`;
   }).join('');
-  const dots = CARS.map((_, k) => `<i class="${k === picks[i] ? 'on' : ''}"></i>`).join('');
+  const dots = CARS.map((_, k) => `<i class="${k === picks[seat] ? 'on' : ''}"></i>`).join('');
   return `<div class="carname">◀ ${c.name} ▶</div><div class="dots">${dots}</div><div class="blurb">${c.blurb}</div>${bars}
-    <div class="ready ${ready[i] ? 'yes' : ''}">${ready[i] ? 'READY! (B to change)' : 'Steer to choose · A to lock in'}</div>`;
+    <div class="ready ${ready[seat] ? 'yes' : ''}">${ready[seat] ? 'READY! (B to change)' : `Steer to choose · A to lock in${seat >= 2 ? ' · B to leave' : ''}`}</div>`;
 }
 
 function fmt(t) {
@@ -544,7 +602,8 @@ function fmt(t) {
 
 function updateHud(i, car, input) {
   const hud = huds[i], cps = race.course.checkpoints;
-  hud.who.textContent = input.name ? input.name : 'Keyboard: ' + (i === 0 ? 'WASD, Space, E boost, R' : 'arrows, full stop, right Shift boost, comma');
+  const seat = lineup[i];
+  hud.who.textContent = input.name ? input.name : seat === 0 ? 'Keyboard: WASD, Space, E boost, R' : seat === 1 ? 'Keyboard: arrows, full stop, right Shift boost, comma' : 'Controller';
   hud.el.classList.toggle('selecting', selecting);
   if (selecting) {
     const html = selectPanel(i);
@@ -553,7 +612,7 @@ function updateHud(i, car, input) {
   const street = streets(car.x, car.z);
   if (street) hud.lastStreet = street;
   hud.street.textContent = hud.lastStreet || '';
-  hud.place.textContent = race.cars.length === 1 ? '' : car.finishTime !== null ? (race.winner === i ? '1st' : '2nd') : race.placeOf(car) === 1 ? '1st' : '2nd';
+  hud.place.textContent = race.cars.length === 1 ? '' : ['1st', '2nd', '3rd', '4th'][race.placeOf(car) - 1];
   hud.speed.innerHTML = `${Math.round(car.speed * 3.6)} <small>km/h</small>`;
   hud.bar.style.width = `${car.health}%`;
   hud.bar.style.background = car.health > 60 ? '#3ddc6a' : car.health > 30 ? '#ffc93d' : '#ff4b3d';
@@ -643,7 +702,9 @@ function updateCentre(inputs) {
   let html = '';
   if (selecting) {
     html = '<span style="font-size:52px">Choose your car</span>';
-    if (ready.some(Boolean) && !ready.every(Boolean)) html += '<small>Other player: lock in to join · or press A again to race solo</small>';
+    const waiting = joined.some((j, s) => j && !ready[s]);
+    if (ready.some(Boolean) && waiting) html += '<small>Waiting for everyone to lock in · press A again to start without them</small>';
+    if ([2, 3].some(s => !joined[s] && controls.pads[s])) html += '<small>Players 3 and 4: press A on your controller to join</small>';
   } else if (race.state === 'countdown') {
     const n = Math.ceil(race.countdown);
     html = n > 0 ? `${n}<small>Race the route back to the start line. Bump your rival, mind the houses.</small>` : '';

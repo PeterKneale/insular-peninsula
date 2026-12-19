@@ -1,13 +1,14 @@
 # Street Race todo
 
 ## Doing
-- [ ] Optional third and fourth players (four-way split screen)
+- [ ] Extend the map about 2 km further out in every direction
 
 ## Next
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
-- [ ] Extend the map about 2 km further out in every direction
+- [ ] Signs for David Thomas Reserve (after the map is bigger)
+- [ ] The Mermaid Pools, with a mermaid sitting there (after the map is bigger)
 - [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure"
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
@@ -19,6 +20,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Up to four players: controllers 3 and 4 press A to join; four-way split screen (three players get an overhead view in the spare corner)
 - [x] People spot cars about 2.5 s away and run clear of their path
 - [x] Detailed school bus (Sydney white, navy and sky blue, kerb-side door, destination sign) and fire truck (lockers, chequer band, chevrons, ladder, tandem axle)
 - [x] One player mode: lock in, then press A again to race solo in full screen with any controller or keys

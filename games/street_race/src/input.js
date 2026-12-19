@@ -13,26 +13,27 @@ export class Controls {
   constructor() {
     this.keys = new Set();
     this.swapped = false;
-    this.prev = [{}, {}];
-    this.pads = [null, null];
+    this.prev = [{}, {}, {}, {}];
+    this.pads = [null, null, null, null];
     addEventListener('keydown', e => { this.keys.add(e.code); if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
     addEventListener('keyup', e => this.keys.delete(e.code));
   }
 
   poll() {
     const found = [...(navigator.getGamepads?.() || [])].filter(g => g && g.connected);
-    const seats = this.swapped ? [found[1], found[0]] : [found[0], found[1]];
+    const seats = this.swapped ? [found[1], found[0], found[2], found[3]] : found.slice(0, 4).concat([null, null, null, null]).slice(0, 4);
     this.pads = seats.map(g => g || null);
     return seats.map((g, i) => this.read(i, g));
   }
 
   read(seat, g) {
-    const k = KEYS[seat], on = c => this.keys.has(c);
+    // Players 3 and 4 have controllers only.
+    const k = KEYS[seat] || {}, on = c => c !== undefined && this.keys.has(c);
     const keys = {
       throttle: on(k.up) ? 1 : 0, brake: on(k.down) ? 1 : 0, steer: (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0),
       handbrake: on(k.handbrake), resetHeld: on(k.reset), hornHeld: on(k.horn),
       boost: on(k.boost),
-      startHeld: on(k.start) || on('Enter'), viewHeld: on('Tab'), aHeld: on(k.handbrake) || on(k.start) || on('Enter'),
+      startHeld: on(k.start) || (seat < 2 && on('Enter')), viewHeld: seat < 2 && on('Tab'), aHeld: on(k.handbrake) || on(k.start) || (seat < 2 && on('Enter')),
       name: null,
     };
     let s = keys;
