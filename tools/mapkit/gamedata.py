@@ -196,6 +196,8 @@ def export(area: Area) -> Path:
         if 0 <= x < W and 0 <= y < H and solid[y, x] == 0 and surf[y, x] != M["asphalt"]:
             solid[y, x] = 3
     fences = _fences(area, c0, r0, signs, surf, solid, ids, M)
+    playgrounds = _playgrounds(area, c0, r0, surf, solid, M)
+    fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
     for sg in _park_road_signs(area, c0, r0, props, surf, M):
         signs.append(sg)
@@ -213,7 +215,7 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -277,6 +279,95 @@ def _lake_levels(world: Path, elev, r0: int, r1: int, c0: int, c1: int) -> list:
         level = float(np.median(elev[mask]))
         elev[mask] = level
         out.append((mask, level))
+    return out
+
+
+def _playgrounds(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
+    """Each `[[playground]]` with its OSM equipment, and a fence just inside its outline with a gate toward a road."""
+    path = ROOT / "landmarks.toml"
+    cfgs = tomllib.loads(path.read_text()).get("playground", []) if path.exists() else []
+    if not cfgs:
+        return []
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
+    H, W = surf.shape
+    grid = lambda n: (lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(nodes[n]["lat"], nodes[n]["lon"]))
+    out = []
+    for cfg in cfgs:
+        way = ways.get(cfg["area_osm_way"])
+        if not way:
+            continue
+        ring = [grid(n) for n in way["nodes"] if n in nodes]
+        if ring[0] == ring[-1]:
+            ring = ring[:-1]
+
+        def inside(x, z):
+            hit = False
+            for (xi, zi), (xj, zj) in zip(ring, ring[-1:] + ring[:-1]):
+                if (zi > z) != (zj > z) and x < (xj - xi) * (z - zi) / (zj - zi) + xi:
+                    hit = not hit
+            return hit
+
+        (lx, lz), (mx_, mz_) = max(zip(ring, ring[1:] + ring[:1]), key=lambda e: math.dist(*e))
+        long_yaw = round(_heading(mx_ - lx, mz_ - lz), 3)
+        kit = []
+        for e in els:
+            kind = e.get("tags", {}).get("playground")
+            if not kind:
+                continue
+            if e["type"] == "node" and "lat" in e:
+                x, z = grid(e["id"])
+                if inside(x, z):
+                    kit.append({"kind": kind, "x": round(x, 2), "z": round(z, 2), "yaw": long_yaw})
+            elif e["type"] == "way" and len(e.get("nodes", [])) >= 2 and all(n in nodes for n in e["nodes"]):
+                pts = [grid(n) for n in e["nodes"]]
+                if all(inside(x, z) for x, z in pts):
+                    (ax, az), (bx, bz) = pts[0], pts[-1]
+                    kit.append({"kind": kind, "x": round((ax + bx) / 2, 2), "z": round((az + bz) / 2, 2),
+                                "yaw": _heading(bx - ax, bz - az), "length": round(math.hypot(bx - ax, bz - az), 2)})
+        item = {"ring": [[round(x, 2), round(z, 2)] for x, z in ring], "equipment": kit}
+        if cfg.get("fence", True):
+            inset, gw = cfg.get("inset", 0.5), cfg.get("gate_width", 1.4)
+            edges = []
+            for (ax, az), (bx, bz) in zip(ring, ring[1:] + ring[:1]):
+                L = math.hypot(bx - ax, bz - az)
+                if L < 0.3:
+                    continue
+                ux, uz = (bx - ax) / L, (bz - az) / L
+                nx, nz = -uz, ux
+                if not inside((ax + bx) / 2 + nx * 0.3, (az + bz) / 2 + nz * 0.3):
+                    nx, nz = -nx, -nz
+                edges.append(((ax + nx * inset, az + nz * inset), (bx + nx * inset, bz + nz * inset), (ux, uz), (nx, nz), L))
+            target = None
+            if "gate_toward_osm_way" in cfg and cfg["gate_toward_osm_way"] in ways:
+                target = [grid(n) for n in ways[cfg["gate_toward_osm_way"]]["nodes"] if n in nodes]
+            def score(e):
+                (ax, az), (bx, bz), *_, L = e
+                mx, mz = (ax + bx) / 2, (az + bz) / 2
+                d = min(math.hypot(mx - x, mz - z) for x, z in _densify(target, 2)) if target else 0
+                return d if L >= gw + 1 else 1e9
+            gate_edge = min(edges, key=score)
+            runs = []
+            for e in edges:
+                (ax, az), (bx, bz), (ux, uz), (nx, nz), L = e
+                if e is gate_edge:
+                    mx, mz = (ax + bx) / 2, (az + bz) / 2
+                    runs += [[[ax, az], [mx - ux * gw / 2, mz - uz * gw / 2]], [[mx + ux * gw / 2, mz + uz * gw / 2], [bx, bz]]]
+                    gate = {"x": round(mx, 2), "z": round(mz, 2), "along": [round(ux, 4), round(uz, 4)], "inward": [round(nx, 4), round(nz, 4)], "width": gw}
+                else:
+                    runs.append([[ax, az], [bx, bz]])
+            runs = [[[round(x, 2), round(z, 2)] for x, z in r] for r in runs]
+            for r in runs:
+                for x, z in _densify(r, 0.5):
+                    if 0 <= x < W and 0 <= z < H and solid[int(z), int(x)] == 0 and surf[int(z), int(x)] != M["asphalt"]:
+                        solid[int(z), int(x)] = 3
+            for k in np.arange(-gw / 2 + 0.2, gw / 2 - 0.1, 0.25):
+                x, z = gate["x"] + gate["along"][0] * k, gate["z"] + gate["along"][1] * k
+                if 0 <= x < W and 0 <= z < H and solid[int(z), int(x)] == 3:
+                    solid[int(z), int(x)] = 0
+            item["fence"] = {"kind": "playground_fence", "height": cfg.get("fence_height", 1.2), "runs": runs, "gate": gate}
+        out.append(item)
     return out
 
 

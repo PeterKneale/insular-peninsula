@@ -435,7 +435,7 @@ function cafe(s, smoke) {
 
 // Steel palisade school fence with an open double gate swung inward.
 function fence(f, ground) {
-  const g = new THREE.Group(), h = f.height, green = new THREE.MeshLambertMaterial({ color: 0x2e4a36 });
+  const g = new THREE.Group(), h = f.height, green = new THREE.MeshLambertMaterial({ color: f.kind === 'playground_fence' ? 0x23272b : 0x2e4a36 });
   const spots = [];
   const bar = (x0, z0, x1, z1, y, t = 0.05) => {
     const L = Math.hypot(x1 - x0, z1 - z0), m = new THREE.Mesh(new THREE.BoxGeometry(t, t, L), green);

@@ -12,7 +12,7 @@ const SEATS = 4;
 
 const loading = document.getElementById('loading');
 const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin'];
-const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js'];
+const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js', 'playground.js'];
 
 async function loadData() {
   const get = f => fetch(new URL(f, DATA), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
@@ -55,6 +55,7 @@ let course3d = null;
 let streets = null;
 let treeView = null;
 let critters = null;
+let playgrounds = null;
 let smokeSources = [];
 let people = null;
 const fallDirs = new Map();
@@ -100,13 +101,14 @@ const cameras = PLAYER_LAYERS.map(layer => {
 // Rebuilds every world mesh from the current data with freshly imported visual modules.
 async function buildVisuals(version) {
   const q = version ? `?v=${version}` : '';
-  const [s3, sg, cr, pp] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
+  const [s3, sg, cr, pp, pg] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
   const world = s3.buildWorld(root, data, ground, tiles);
   const course = s3.buildCourse3d(root, race, ground);
   const signs = sg.buildSigns(root, data, ground);
   const wildlife = new cr.Critters(root, data, ground);
   const walkers = new pp.People(root, data, ground);
+  const play = new pg.Playgrounds(root, data, ground);
   if (worldRoot) {
     scene3.remove(worldRoot);
     disposeTree(worldRoot, new Set(tiles.map(t => t.tex)));
@@ -121,6 +123,7 @@ async function buildVisuals(version) {
   critters = wildlife;
   smokeSources = signs?.smoke || [];
   people = walkers;
+  playgrounds = play;
   for (const [i, [dx, dz]] of fallDirs) treeView?.fell(i, dx, dz);
   renderer.shadowMap.needsUpdate = true;
 }
@@ -309,6 +312,7 @@ function frame(now) {
     for (let k = 0; k < 10; k++) particles.emit(px, ground.heightAt(px, pz) + 0.5, pz, 'dust');
     renderer.shadowMap.needsUpdate = true;
   }
+  playgrounds?.update(paused ? 0 : dt);
   particles.update(paused ? 0 : dt);
   render(dt);
   race.cars.forEach((car, i) => updateHud(i, car, inputs[i]));
