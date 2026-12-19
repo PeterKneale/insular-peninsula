@@ -15,7 +15,10 @@ export function buildSigns(scene3, data, ground) {
       : s.kind === 'place_sign' ? placeSign(s, grey)
       : s.kind === 'park_section' ? parkSection(s)
       : s.kind === 'fire_danger' ? fireDanger(s, grey)
-      : s.kind === 'shopfront' ? shopfront(s) : null;
+      : s.kind === 'shopfront' ? shopfront(s)
+      : s.kind === 'park_notice' ? parkNotice(s)
+      : s.kind === 'speed_limit' ? speedLimit(s, grey)
+      : s.kind === 'wildlife_warning' ? wildlifeWarning(grey) : null;
     if (!g) continue;
     g.position.set(s.x, ground.heightAt(s.x, s.z), s.z);
     if (s.facing !== undefined && s.facing !== null) g.rotation.y = -(s.facing + Math.PI);
@@ -232,6 +235,97 @@ function placeSign(s, grey) {
   const plain = new THREE.MeshLambertMaterial({ color: brown });
   const board = faced(2.8, 0.98, 0.06, plain, tex, plain);
   board.position.y = 2.6;
+  g.add(board);
+  return g;
+}
+
+// Brown park board with white lettering, one line per \n.
+function parkNotice(s) {
+  const g = new THREE.Group(), brown = '#5b3a24', lines = (s.name || '').split('\n');
+  const w = s.big ? 3.2 : 1.6, h = (s.big ? 0.62 : 0.4) * lines.length + 0.3, post = new THREE.MeshLambertMaterial({ color: 0x6e5236 });
+  for (const px of [-w / 2 + 0.25, w / 2 - 0.25]) g.add(box(0.14, 1.2 + h, 0.14, post, px, (1.2 + h) / 2, -0.1));
+  const tex = canvasTex(512, Math.round(512 * h / w), (x, cw, ch) => {
+    x.fillStyle = brown;
+    x.fillRect(0, 0, cw, ch);
+    x.strokeStyle = '#fff';
+    x.lineWidth = 6;
+    x.strokeRect(8, 8, cw - 16, ch - 16);
+    x.fillStyle = '#fff';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const size = Math.min((ch - 30) / lines.length * 0.75, 64);
+    x.font = `bold ${size}px system-ui, sans-serif`;
+    lines.forEach((l, i) => x.fillText(l.toUpperCase(), cw / 2, 15 + (ch - 30) * (i + 0.5) / lines.length));
+  });
+  const plain = new THREE.MeshLambertMaterial({ color: brown });
+  const board = faced(w, h, 0.06, plain, tex, plain);
+  board.position.y = 1.2 + h / 2;
+  g.add(board);
+  return g;
+}
+
+function speedLimit(s, grey) {
+  const g = new THREE.Group();
+  g.add(box(0.07, 2.4, 0.07, grey, 0, 1.2, -0.06));
+  const tex = canvasTex(256, 320, (x, w, h) => {
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#111';
+    x.lineWidth = 4;
+    x.strokeRect(4, 4, w - 8, h - 8);
+    x.strokeStyle = '#d0202a';
+    x.lineWidth = 26;
+    x.beginPath();
+    x.arc(w / 2, 150, 100, 0, Math.PI * 2);
+    x.stroke();
+    x.fillStyle = '#111';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = 'bold 110px system-ui, sans-serif';
+    x.fillText(String(s.limit), w / 2, 156);
+    x.font = 'bold 34px system-ui, sans-serif';
+    x.fillText('km/h', w / 2, 290);
+  });
+  const white = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const board = faced(0.6, 0.75, 0.03, white, tex, white);
+  board.position.y = 2.05;
+  g.add(board);
+  return g;
+}
+
+// Yellow diamond with a wallaby on it.
+function wildlifeWarning(grey) {
+  const g = new THREE.Group();
+  g.add(box(0.07, 2.5, 0.07, grey, 0, 1.25, -0.06));
+  const tex = canvasTex(256, 256, (x, w) => {
+    x.clearRect(0, 0, w, w);
+    x.fillStyle = '#ffd21f';
+    x.strokeStyle = '#111';
+    x.lineWidth = 8;
+    x.beginPath();
+    x.moveTo(w / 2, 6); x.lineTo(w - 6, w / 2); x.lineTo(w / 2, w - 6); x.lineTo(6, w / 2);
+    x.closePath();
+    x.fill();
+    x.stroke();
+    x.fillStyle = '#111';
+    x.beginPath();
+    x.ellipse(132, 140, 30, 44, -0.5, 0, Math.PI * 2);
+    x.fill();
+    x.beginPath();
+    x.ellipse(158, 92, 13, 18, -0.3, 0, Math.PI * 2);
+    x.fill();
+    x.beginPath();
+    x.moveTo(160, 74); x.lineTo(166, 52); x.lineTo(170, 76);
+    x.fill();
+    x.lineWidth = 12;
+    x.lineCap = 'round';
+    x.beginPath();
+    x.moveTo(110, 168); x.quadraticCurveTo(80, 200, 60, 196);
+    x.moveTo(130, 180); x.lineTo(150, 196); x.lineTo(176, 196);
+    x.stroke();
+  });
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshLambertMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
+  board.position.set(0, 2.1, 0.01);
   g.add(board);
   return g;
 }

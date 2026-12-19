@@ -49,6 +49,10 @@ osm_way = 23051518  # Manly Dam, from the King Street gate
 fire_danger = true
 fire_level = "high"
 sections = true
+park_name = "Manly Warringah\nWar Memorial\nState Park"
+speed_limit = 20
+wildlife_at = [0.35, 0.8]
+notices = [[0.55, "Water skiing area\nKeep clear of boats"]]
 
 # A playground's OSM equipment, fenced just inside its outline with a gate toward a road.
 [[playground]]

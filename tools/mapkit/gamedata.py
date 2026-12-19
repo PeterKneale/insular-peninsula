@@ -526,6 +526,14 @@ def _park_road_signs(area: Area, c0: int, r0: int, props: list[dict], surf, M) -
 
         if cfg.get("fire_danger"):
             place(8, -1, "fire_danger", level=cfg.get("fire_level", "high"))
+        if cfg.get("park_name"):
+            place(14, 1, "park_notice", name=cfg["park_name"], big=True)
+        if cfg.get("speed_limit"):
+            place(30, -1, "speed_limit", limit=cfg["speed_limit"])
+        for frac in cfg.get("wildlife_at", []):
+            place(acc * frac, -1, "wildlife_warning", animal=cfg.get("wildlife", "wallaby"))
+        for frac, text in cfg.get("notices", []):
+            place(acc * frac, 1, "park_notice", name=text)
         if cfg.get("sections"):
             spots = sorted(p for p in (project(q["x"], q["z"]) for q in props) if p[0] < cfg.get("within", 60))
             spots.sort(key=lambda p: p[1])
