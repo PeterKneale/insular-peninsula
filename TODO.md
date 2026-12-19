@@ -1,10 +1,9 @@
 # Street Race todo
 
 ## Doing
-- [ ] Ducks on Manly Dam, water dragons on the banks and a friendly lake monster in the water
+- [ ] A ski jump in the middle of Manly Dam
 
 ## Next
-- [ ] A ski jump in the middle of Manly Dam
 - [ ] Section 1, 2, 3 and so on signs at the Manly Dam picnic areas
 - [ ] A fire danger rating sign at the Manly Dam entrance
 - [ ] A home icon on the minimap
@@ -27,6 +26,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Ducks on Manly Dam (black ducks and wood ducks that fly off from cars), water dragons that bask on the banks and dive away, and a friendly lake monster that surfaces, looks at you and waves
 - [x] Fixed the bottomless hole (an elevation data gap read as sea) and the lumpy water at Manly Dam: every lake is now level
 - [x] Condamine St as a divided road: three lanes each way from OpenStreetMap, a raised median with gaps at cross streets and 16 extra cars that stay on it (one-way rules and lanes for all traffic)
 - [x] Barbecues (with a wisp of smoke), picnic tables and shelters from OpenStreetMap, including the Manly Dam picnic areas

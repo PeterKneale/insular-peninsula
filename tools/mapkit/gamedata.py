@@ -208,7 +208,7 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "props": props, "critters": _critters(area, c0, r0),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -273,6 +273,37 @@ def _lake_levels(world: Path, elev, r0: int, r1: int, c0: int, c1: int) -> list:
         elev[mask] = level
         out.append((mask, level))
     return out
+
+
+def _near(mask: np.ndarray, r: int) -> np.ndarray:
+    """Cells within a (2r+1)-square of any set cell."""
+    c = np.pad(mask.astype(np.int32), ((r + 1, r), (r + 1, r))).cumsum(0).cumsum(1)
+    n = 2 * r + 1
+    return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) > 0
+
+
+def _wildlife_spots(kind: str, line, within: float, surf, solid, M, most: int = 120) -> list:
+    """Where a kind of water wildlife can be placed within `within` metres of a road."""
+    H, W = surf.shape
+    xs, ys = [p[0] for p in line], [p[1] for p in line]
+    pad = int(within) + 60
+    x0, y0 = max(int(min(xs)) - pad, 0), max(int(min(ys)) - pad, 0)
+    x1, y1 = min(int(max(xs)) + pad, W), min(int(max(ys)) + pad, H)
+    water = surf[y0:y1, x0:x1] == M["water"]
+    land = ~water
+    road = np.zeros_like(water)
+    for x, y in _densify(line, 1.0):
+        if x0 <= x < x1 and y0 <= y < y1:
+            road[int(y) - y0, int(x) - x0] = True
+    ok = {
+        "duck": lambda: water & _near(land, 25) & ~_near(land, 4),
+        "water_dragon": lambda: land & _near(water, 2) & (solid[y0:y1, x0:x1] == 0) & (surf[y0:y1, x0:x1] != M["asphalt"]),
+        "lake_monster": lambda: water & ~_near(land, 45),
+    }[kind]() & _near(road, int(within))
+    cand = np.argwhere(ok)
+    if len(cand) > most:
+        cand = cand[np.random.default_rng(7).choice(len(cand), most, replace=False)]
+    return [[int(c) + x0 + 0.5, int(r) + y0 + 0.5] for r, c in cand]
 
 
 def _detail_ways(area: Area, c0: int, r0: int) -> list:
@@ -476,7 +507,7 @@ def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> lis
     return out
 
 
-def _critters(area: Area, c0: int, r0: int) -> list[dict]:
+def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
     path = ROOT / "landmarks.toml"
     groups = tomllib.loads(path.read_text()).get("critters", []) if path.exists() else []
     if not groups:
@@ -486,6 +517,13 @@ def _critters(area: Area, c0: int, r0: int) -> list[dict]:
     ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
     out = []
     for g in groups:
+        if "near_osm_way" in g:
+            way = ways.get(g["near_osm_way"])
+            if way:
+                line = [area.to_grid(nodes[n]["lat"], nodes[n]["lon"]) for n in way["nodes"] if n in nodes]
+                spots = _wildlife_spots(g["kind"], [(x - c0, y - r0) for x, y in line], g.get("within", 150), surf, solid, M)
+                out.append({"kind": g["kind"], "count": g.get("count", 4), "spots": spots, "name": g.get("name")})
+            continue
         way = ways.get(g["area_osm_way"])
         if not way:
             continue

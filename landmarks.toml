@@ -16,3 +16,22 @@ osm_way = 23051518  # the park road through Manly Dam, from the King Street gate
 [[detail]]
 name = "Condamine Street"
 radius = 90
+
+# Water wildlife placed near a road: ducks on the water, dragons on the banks, the monster out in the middle.
+[[critters]]
+kind = "duck"
+near_osm_way = 23051518  # the Manly Dam park road
+within = 120
+count = 14
+
+[[critters]]
+kind = "water_dragon"
+near_osm_way = 23051518
+within = 60
+count = 8
+
+[[critters]]
+kind = "lake_monster"
+near_osm_way = 23051518
+within = 350
+count = 1
