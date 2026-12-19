@@ -4,7 +4,7 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] LiDAR: real ground heights and building heights from NSW elevation data (CC BY 4.0)
+- [ ] LiDAR: real ground heights and building heights from NSW elevation data (CC BY 4.0). Blocked: the old ELVIS download API is gone and the Geoscience Australia 5 m LiDAR DEM service errors on downloads. Needs the 1 m DEM and point cloud tiles ordered from elevation.fsdf.org.au and saved in data/elevation/
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
