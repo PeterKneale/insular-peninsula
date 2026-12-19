@@ -1,11 +1,10 @@
 # Street Race todo
 
 ## Doing
-- [ ] A home icon on the minimap
+- [ ] The Manly Dam playground (the orange area by the water) with a fence around it, swings, a slide and more
 
 ## Next
 - [ ] The actual dam wall at Manly Dam
-- [ ] The Manly Dam playground (the orange area by the water) with a fence around it, swings, a slide and more
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
@@ -23,6 +22,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Home on the minimap: a blue badge that stays on top and sits at the edge pointing home when you are far away
 - [x] Section 1 to 4 signs along the Manly Dam park road, and a fire danger rating sign (on High) at the King St gate
 - [x] A floating water-ski jump in the middle of Manly Dam, with a ski boat towing a skier over it
 - [x] Ducks on Manly Dam (black ducks and wood ducks that fly off from cars), water dragons that bask on the banks and dive away, and a friendly lake monster that surfaces, looks at you and waves

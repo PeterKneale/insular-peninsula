@@ -708,7 +708,7 @@ function updateHud(i, car, input) {
 
 const MINI_VIEW_M = 600;
 
-// The whole map at minimap scale, with the route and home; drawMinimap shows a window of it around each player.
+// The whole map at minimap scale, with the route; drawMinimap shows a window of it around each player.
 function makeMinimapBase() {
   const c = document.createElement('canvas'), p = mini.ppm;
   c.width = Math.round(data.width * p);
@@ -720,7 +720,6 @@ function makeMinimapBase() {
   x.beginPath();
   race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * p, pz * p) : x.moveTo(px * p, pz * p)));
   x.stroke();
-  drawHome(x, race.course.start.x * p, race.course.start.z * p, 9);
   return { canvas: c, p };
 }
 
@@ -747,6 +746,17 @@ function drawMinimap(canvas, i) {
     x.arc(sx(n.x), sz(n.z), 2.5, 0, Math.PI * 2);
     x.fill();
   }
+  // Home on a blue badge, kept at the edge when out of view.
+  const home = race.course.start, m = 13;
+  const hx = Math.min(Math.max(sx(home.x), m), canvas.width - m), hz = Math.min(Math.max(sz(home.z), m), canvas.height - m);
+  x.fillStyle = '#2b7de9';
+  x.strokeStyle = '#fff';
+  x.lineWidth = 2;
+  x.beginPath();
+  x.arc(hx, hz, 11, 0, Math.PI * 2);
+  x.fill();
+  x.stroke();
+  drawHome(x, hx, hz + 0.5, 7);
   race.cars.forEach((car, c) => {
     x.fillStyle = CSS_COLOURS[c];
     x.strokeStyle = '#fff';
