@@ -205,6 +205,7 @@ def export(area: Area) -> Path:
     fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
     signs += _shop_signs(world, roads, c0, r0, W, H)
+    signs += _osm_shops(area, world, roads, c0, r0, W, H, signs)
     signs += _entry_signs(area, roads, c0, r0, surf, M)
     for sg in _park_road_signs(area, c0, r0, props, surf, M):
         signs.append(sg)
@@ -509,6 +510,145 @@ def _shop_signs(world: Path, roads: list[dict], c0: int, r0: int, W: int, H: int
                     "x": round(qx + fx / fl * 0.25, 2), "z": round(qy + fy / fl * 0.25, 2), "facing": _heading(fx / fl, fy / fl),
                     "width": sh.get("width", 6), "height": sh.get("height", 1.1), "mount": min(sh.get("mount", 3.4), max(2.4, b["height_m"] - 0.4 - sh.get("height", 1.1) / 2)),
                     "awning": sh.get("awning", True)})
+    return out
+
+
+# Category: (tagline, colours, priority); lower priority wins a crowded shopfront.
+SHOP_STYLES = {
+    "supermarket": ("SUPERMARKET", ["#1f6f43", "#ffffff"], 0),
+    "fast_food": ("TAKEAWAY", ["#b3261e", "#ffffff"], 0),
+    "cafe": ("CAFE", ["#5b3a29", "#fff3e0"], 0),
+    "bakery": ("BAKERY", ["#c58b2b", "#ffffff"], 1),
+    "ice_cream": ("ICE CREAM", ["#e86aa6", "#ffffff"], 1),
+    "restaurant": ("RESTAURANT", ["#7a1f3d", "#ffffff"], 1),
+    "pharmacy": ("PHARMACY", ["#0b6e4f", "#ffffff"], 2),
+    "fuel": ("SERVICE STATION", ["#333333", "#ffd43b"], 2),
+    "pub": ("HOTEL", ["#3b2a1a", "#f2d27a"], 2),
+    "mall": ("SHOPPING CENTRE", ["#2b2d42", "#ffffff"], -1),
+}
+ANCHORS = {"supermarket", "department_store"}
+EATERIES = {"cafe", "fast_food", "restaurant", "pub", "bar", "ice_cream", "pharmacy", "fuel"}
+NOT_STREET = {"footway", "path", "cycleway", "steps", "pedestrian", "track", "bridleway", "service"}
+
+
+def _inside(ring, x: float, y: float) -> bool:
+    hit = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            hit = not hit
+    return hit
+
+
+def _seg_nearest(pts, x: float, y: float):
+    best = (math.inf, x, y)
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1e-9)))
+        px, py = ax + dx * t, ay + dy * t
+        d = math.hypot(x - px, y - py)
+        if d < best[0]:
+            best = (d, px, py)
+    return best
+
+
+def _osm_shops(area: Area, world: Path, roads: list[dict], c0: int, r0: int, W: int, H: int, placed: list[dict], cap: int = 140) -> list[dict]:
+    """A shopfront sign for each named OSM shop or eatery on a street front (not inside a mall), on its building's street face."""
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    grid = lambda n: (lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(n["lat"], n["lon"]))
+    ways = [e for e in els if e["type"] == "way" and "nodes" in e]
+    malls = [(w["tags"].get("name"), [grid(nodes[n]) for n in w["nodes"] if n in nodes]) for w in ways if w.get("tags", {}).get("shop") == "mall"]
+    taken = {sg["name"].lower() for sg in placed if sg.get("kind") == "shopfront"} | {"bunnings warehouse"}
+    shops = []
+    for e in els:
+        t = e.get("tags", {})
+        kind = t.get("amenity") if t.get("amenity") in EATERIES else t.get("shop")
+        if not kind or not t.get("name") or t["name"].lower() in taken:
+            continue
+        if e["type"] == "node" and "lat" in e:
+            x, y = grid(e)
+        elif e["type"] == "way" and "nodes" in e:
+            ring = [grid(nodes[n]) for n in e["nodes"] if n in nodes]
+            if not ring:
+                continue
+            x, y = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+        else:
+            continue
+        if not (0 <= x < W and 0 <= y < H) or kind == "mall":
+            continue
+        mall = next((r for _, r in malls if _inside(r, x, y)), None)
+        if mall is None or kind in ANCHORS:
+            shops.append((SHOP_STYLES.get(kind, ("", [], 3))[2], kind, t["name"], x, y, mall))
+    for name, ring in malls:
+        cx, cy = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+        if name and 0 <= cx < W and 0 <= cy < H:
+            shops.append((-1, "mall", name, cx, cy, ring))
+    shops.sort(key=lambda s: s[0])
+
+    streets = [r["points"] for r in roads if r["type"] not in NOT_STREET]
+    bins: dict = {}
+    for b in json.loads((world / "buildings.json").read_text()):
+        ring = [(x - c0, y - r0) for x, y in b["footprint"][0]]
+        cx, cy = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+        bins.setdefault((int(cx // 50), int(cy // 50)), []).append((ring, b["height_m"]))
+    near_blds = lambda x, y: [b for i in (-1, 0, 1) for j in (-1, 0, 1) for b in bins.get((int(x // 50) + i, int(y // 50) + j), [])]
+    road_bins: dict = {}
+    for pts in streets:
+        for a, b in zip(pts, pts[1:]):
+            for q in (a, b):
+                road_bins.setdefault((int(q[0] // 40), int(q[1] // 40)), []).append((tuple(a), tuple(b)))
+
+    out, spots = [], [(sg["x"], sg["z"]) for sg in placed if sg.get("kind") == "shopfront"]
+    for _, kind, name, x, y, mall in shops:
+        if mall:
+            # Big tenants of a shopping centre go on its outside wall nearest to them; the centre's own sign faces the street.
+            inner = {id(r): (r, hh) for b in bins.values() for r, hh in b if _inside(mall, *r[0])}
+            if not inner:
+                continue
+            if kind == "mall":
+                road = min((_seg_nearest(p, x, y) for p in streets), default=None)
+                if not road:
+                    continue
+                ring = min((r for r, _ in inner.values()), key=lambda r: _seg_nearest(r + r[:1], road[1], road[2])[0])
+                d, qx, qy = _seg_nearest(ring + ring[:1], road[1], road[2])
+                fx, fy = (road[1] - qx) / (d or 1), (road[2] - qy) / (d or 1)
+            else:
+                rings = [r for r, _ in inner.values()]
+                ring = next((r for r in rings if _inside(r, x, y)), None) or min(rings, key=lambda r: _seg_nearest(r + r[:1], x, y)[0])
+                d, qx, qy = _seg_nearest(ring + ring[:1], x, y)
+                if _inside(ring, x, y):
+                    fx, fy = (qx - x) / (d or 1), (qy - y) / (d or 1)
+                else:
+                    fx, fy = (x - qx) / (d or 1), (y - qy) / (d or 1)
+            h = inner[id(ring)][1]
+            if any(math.dist((qx, qy), p) < 12 for p in spots):
+                continue
+        else:
+            segs = {s for i in (-1, 0, 1) for j in (-1, 0, 1) for s in road_bins.get((int(x // 40) + i, int(y // 40) + j), [])}
+            road = min((_seg_nearest(list(s), x, y) for s in segs), default=None)
+            if not road or road[0] > 35:
+                continue
+            cands = [(0.0 if _inside(r, x, y) else _seg_nearest(r + r[:1], x, y)[0], r, h) for r, h in near_blds(x, y)]
+            cands = [c for c in cands if c[0] < 12]
+            if not cands:
+                continue
+            _, ring, h = min(cands, key=lambda c: c[0])
+            d, qx, qy = _seg_nearest(ring + ring[:1], road[1], road[2])
+            if d > 30 or any(math.dist((qx, qy), p) < 7 for p in spots):
+                continue
+            fx, fy = (road[1] - qx) / (d or 1), (road[2] - qy) / (d or 1)
+        tag, colours, _ = SHOP_STYLES.get(kind, (kind.replace("_", " ").upper(), ["#1d3557", "#ffffff"], 3))
+        if tag and tag.split()[0].lower() in name.lower():
+            tag = ""
+        big = 1.8 if mall else 1.0
+        width = round(min(8.0 * big, max(3.5, len(name) * 0.42 * big + 1)), 1)
+        out.append({"kind": "shopfront", "name": name, "tagline": tag, "colours": colours, "res": 512,
+                    "x": round(qx + fx * 0.25, 2), "z": round(qy + fy * 0.25, 2), "facing": _heading(fx, fy),
+                    "width": width, "height": big, "mount": min(5.5 if mall else 3.4, max(2.4, h - 0.6 - big / 2)),
+                    "awning": not mall and (kind in EATERIES or kind in SHOP_STYLES)})
+        spots.append((qx, qy))
+        if len(out) >= cap:
+            break
     return out
 
 

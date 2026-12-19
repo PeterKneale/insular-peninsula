@@ -1,7 +1,7 @@
 # Street Race todo
 
 ## Doing
-- [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
+- [ ] Snapping turtles in Manly Dam, and water lilies along the northern end of the dam wall
 
 ## Next
 - [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure", chosen on the suburb overview map with markers for home, the school, the dam and the Mermaid Pools
@@ -15,6 +15,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Local businesses: 115 shop signs from OpenStreetMap (cafes, takeaways incl. KFC, restaurants, Coles, Woolworths, ALDI, IGA and more), plus signs for Warringah Mall and Stockland Balgowlah with their big shops on the outside walls (plain signs, no logos)
 - [x] Mermaid Pool: a sign by the pool on the King St side, and a mermaid on a rock with her tail over the water who flicks her fin, turns to wave at players and gets a call-out
 - [x] David Thomas Reserve signs on Campbell Parade and Sloane Crescent
 - [x] A UNSW Water Research Laboratory sign at its King Street site (plain board, no logo)

@@ -332,7 +332,7 @@ function wildlifeWarning(grey) {
 
 // A shop's name board on its front wall, with an awning over the footpath.
 function shopfront(s) {
-  const g = new THREE.Group(), [bg, fg] = s.colours, W = 1024, H = Math.max(96, Math.round(W * s.height / s.width));
+  const g = new THREE.Group(), [bg, fg] = s.colours, W = s.res || 1024, H = Math.max(96, Math.round(W * s.height / s.width));
   const tex = canvasTex(W, H, (x, w, h) => {
     x.fillStyle = bg;
     x.fillRect(0, 0, w, h);
