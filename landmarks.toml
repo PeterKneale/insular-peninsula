@@ -116,3 +116,14 @@ name = "David Thomas\nReserve"
 area_osm_way = 23051471
 road = "Sloane Crescent"
 colours = ["#24603a", "#ffffff"]
+
+[[entry_sign]]
+name = "Mermaid\nPool"
+area_osm_way = 724653618
+road = "King Street"
+outside = true
+
+[[critters]]
+kind = "mermaid"
+water_osm_way = 724653618  # Mermaid Pool
+facing_road = "King Street"

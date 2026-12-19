@@ -303,7 +303,7 @@ function frame(now) {
     if (!b.kind || b.kind === 'duck') sound.squawk(nearestSeat(b.x, b.z));
   }
   for (const s of critters?.sightings.splice(0) || []) {
-    if (!selecting && race.state === 'racing') for (const k of s.cars) say(k, 'Look! The Manly Dam monster is waving at me!', NAMES[k].toUpperCase(), 1.35);
+    if (!selecting && race.state === 'racing') for (const k of s.cars) say(k, s.text || 'Look! The Manly Dam monster is waving at me!', NAMES[k].toUpperCase(), 1.35);
   }
   for (const i of treeView?.update(paused ? 0 : dt) || []) {
     const t = race.trees[i];

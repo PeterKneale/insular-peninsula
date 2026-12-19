@@ -62,7 +62,11 @@ def _drive_session(caps: list[dict]) -> list[dict]:
     return max(by.values(), key=len) if by else []
 
 
+_AREA_NAME = [""]
+
+
 def export(area: Area) -> Path:
+    _AREA_NAME[0] = area.name
     world = DATA / "world" / area.name
     out = DATA / "gamedata" / area.name
     out.mkdir(parents=True, exist_ok=True)
@@ -434,10 +438,11 @@ def _entry_signs(area: Area, roads: list[dict], c0: int, r0: int, surf, M) -> li
         ring = [(lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(nodes[n]["lat"], nodes[n]["lon"])) for n in way["nodes"] if n in nodes]
         d, (px, py), (rx, ry) = min((math.dist(p, q), p, q) for p in _densify(ring, 1) for q in road)
         ux, uy = (rx - px) / (d or 1), (ry - py) / (d or 1)
-        # Step back inside the area until off the road and footpath.
-        for back in np.arange(1.0, 8.0, 0.5):
-            x, y = px - ux * back, py - uy * back
-            if 0 <= x < W and 0 <= y < H and surf[int(y), int(x)] not in (M["asphalt"], M["paving"]):
+        # Step inside the area (or out toward the road) until clear of road, footpath and water.
+        sgn = 1 if cfg.get("outside") else -1
+        for back in np.arange(1.0, 12.0, 0.5):
+            x, y = px + sgn * ux * back, py + sgn * uy * back
+            if 0 <= x < W and 0 <= y < H and surf[int(y), int(x)] not in (M["asphalt"], M["paving"], M["water"]):
                 break
         out.append({"kind": "entry_sign", "name": cfg["name"], "colours": cfg.get("colours", ["#1d3557", "#ffffff"]),
                     "x": round(x, 2), "z": round(y, 2), "facing": _heading(ux, uy), "big": True})
@@ -577,6 +582,30 @@ def _park_road_signs(area: Area, c0: int, r0: int, props: list[dict], surf, M) -
                 sides = [sd for _, sd in g]
                 place(max(g[0][0] - 10, 4), 1 if sides.count(1) >= sides.count(-1) else -1, "park_section", name=f"Section {i + 1}")
     return out
+
+
+def _shore_spot(ring, road_name, surf, solid, M, c0: int, r0: int):
+    """A dry, clear spot on the edge of a pool, on the side nearest a road; with the heading from it to the water."""
+    H, W = surf.shape
+    x0, y0 = max(int(min(p[0] for p in ring)) - 10, 0), max(int(min(p[1] for p in ring)) - 10, 0)
+    x1, y1 = min(int(max(p[0] for p in ring)) + 10, W), min(int(max(p[1] for p in ring)) + 10, H)
+    img = Image.new("1", (x1 - x0, y1 - y0), 0)
+    ImageDraw.Draw(img).polygon([(x - x0, y - y0) for x, y in ring], fill=1)
+    pool = np.asarray(img) & (surf[y0:y1, x0:x1] == M["water"])
+    edge = ~pool & _near(pool, 1) & (solid[y0:y1, x0:x1] == 0) & (surf[y0:y1, x0:x1] != M["water"])
+    cand = np.argwhere(edge)
+    if not len(cand):
+        return None
+    target = (sum(p[0] for p in ring) / len(ring), y0)
+    if road_name:
+        world_roads = json.loads((DATA / "world" / _AREA_NAME[0] / "roads.json").read_text())
+        pts = [(x - c0, y - r0) for r in world_roads if r.get("name") == road_name for x, y in r["points"]]
+        if pts:
+            target = min(pts, key=lambda p: math.dist(p, ((x0 + x1) / 2, (y0 + y1) / 2)))
+    r_, c_ = min(cand, key=lambda rc: math.dist((rc[1] + x0, rc[0] + y0), target))
+    wy, wx = np.argwhere(pool).mean(0)
+    x, y = float(c_ + x0 + 0.5), float(r_ + y0 + 0.5)
+    return [x, y, _heading(wx + x0 - x, wy + y0 - y)]
 
 
 def _near(mask: np.ndarray, r: int) -> np.ndarray:
@@ -833,6 +862,14 @@ def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
     ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
     out = []
     for g in groups:
+        if "water_osm_way" in g:
+            way = ways.get(g["water_osm_way"])
+            if way:
+                ring = [(lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(nodes[n]["lat"], nodes[n]["lon"])) for n in way["nodes"] if n in nodes]
+                spot = _shore_spot(ring, g.get("facing_road"), surf, solid, M, c0, r0)
+                if spot:
+                    out.append({"kind": g["kind"], "count": 1, "spots": [spot[:2]], "facing": spot[2], "name": way.get("tags", {}).get("name")})
+            continue
         if "near_osm_way" in g:
             way = ways.get(g["near_osm_way"])
             if way:

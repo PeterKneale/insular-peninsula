@@ -155,6 +155,59 @@ function wallabyModel() {
   return { g, body, head, tail, legs };
 }
 
+// A mermaid sitting on a rock with her tail over the water; faces -z (toward the pool).
+function mermaidModel() {
+  const skin = lambert(0xf1c7a3), hairMat = lambert(0xd9532b), scales = lambert(0x1fa39a), finMat = lambert(0x58d6c4);
+  const shell = lambert(0xb36bd1), black = lambert(0x111111), stone = lambert(0x7d7a72);
+  const g = new THREE.Group();
+  const rock = part(new THREE.DodecahedronGeometry(0.8), stone, 0, 0.3, 0.1);
+  rock.scale.set(1.2, 0.65, 1);
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.82, 0);
+  const t1 = part(new THREE.CylinderGeometry(0.16, 0.12, 0.7, 10).rotateX(Math.PI / 2 - 0.3), scales, 0, -0.1, -0.33);
+  const tip = new THREE.Group();
+  tip.position.set(0, -0.2, -0.66);
+  const t2 = part(new THREE.CylinderGeometry(0.12, 0.05, 0.6, 10).rotateX(Math.PI / 2 - 0.9), scales, 0, -0.22, -0.18);
+  const fin = new THREE.Group();
+  fin.position.set(0, -0.45, -0.34);
+  for (const sx of [-1, 1]) {
+    const lobe = part(new THREE.ConeGeometry(0.13, 0.36, 4).rotateZ(sx * 2.2), finMat, sx * 0.14, -0.06, 0);
+    lobe.scale.z = 0.25;
+    fin.add(lobe);
+  }
+  tip.add(t2, fin);
+  tail.add(t1, tip);
+  const upper = new THREE.Group();
+  upper.position.set(0, 0.85, 0);
+  const torso = part(new THREE.CylinderGeometry(0.13, 0.16, 0.45, 10), skin, 0, 0.22, 0);
+  const tops = [-1, 1].map(sx => {
+    const c = part(new THREE.SphereGeometry(0.075, 8, 6), shell, sx * 0.07, 0.33, -0.1);
+    c.scale.z = 0.6;
+    return c;
+  });
+  const head = new THREE.Group();
+  head.position.set(0, 0.6, 0);
+  head.add(part(new THREE.SphereGeometry(0.13, 12, 10), skin, 0, 0, 0));
+  for (const sx of [-1, 1]) head.add(part(new THREE.SphereGeometry(0.018, 6, 5), black, sx * 0.045, 0.02, -0.12));
+  const smile = part(new THREE.TorusGeometry(0.045, 0.01, 4, 10, Math.PI), lambert(0xc0392b), 0, -0.04, -0.12);
+  smile.rotation.z = Math.PI;
+  const cap = part(new THREE.SphereGeometry(0.145, 12, 10), hairMat, 0, 0.03, 0.025);
+  cap.scale.set(1, 1, 1.05);
+  const hair = part(new THREE.BoxGeometry(0.3, 0.6, 0.08), hairMat, 0, -0.27, 0.1);
+  hair.rotation.x = 0.12;
+  head.add(smile, cap, hair);
+  const arms = [-1, 1].map(sx => {
+    const a = new THREE.Group();
+    a.position.set(sx * 0.17, 0.4, 0);
+    a.add(part(new THREE.CylinderGeometry(0.035, 0.03, 0.4, 6), skin, 0, -0.2, 0));
+    a.rotation.z = sx * 0.2;
+    return a;
+  });
+  upper.add(torso, ...tops, head, ...arms);
+  g.add(rock, tail, upper);
+  return { g, tail, tip, fin, upper, head, hair, arms };
+}
+
 // A friendly, long-necked lake monster with a big smile.
 function monsterModel() {
   const skin = lambert(0x3e8f5c), belly = lambert(0x9ccf7a), spot = lambert(0x2f6e45), white = lambert(0xffffff), black = lambert(0x111111);
@@ -362,6 +415,7 @@ export class Critters {
     this.dragons = [];
     this.wallabies = [];
     this.monster = null;
+    this.mermaids = [];
     this.sightings = [];
     for (const group of data.critters || []) {
       if (group.spots?.length) this.addWater(root, group);
@@ -392,6 +446,12 @@ export class Critters {
         this.wallabies.push({ ...m, spots: group.spots, x, z, heading: Math.random() * 6.28, t: Math.random() * 10, mode: 'graze', timer: Math.random() * 4, hop: 0, kind: 'wallaby' });
       } else if (group.kind === 'ski_jump' && !this.ski) {
         this.ski = new SkiShow(root, this.ground, group.spots[0]);
+      } else if (group.kind === 'mermaid') {
+        const m = mermaidModel();
+        root.add(m.g);
+        m.g.position.set(x, this.ground.heightAt(x, z), z);
+        m.g.rotation.y = -(group.facing || 0);
+        this.mermaids.push({ ...m, x, z, heading: group.facing || 0, t: Math.random() * 10, look: 0, wave: 0, near: new Set() });
       } else if (group.kind === 'lake_monster' && !this.monster) {
         const m = monsterModel();
         root.add(m.g);
@@ -415,6 +475,7 @@ export class Critters {
     for (const d of this.dragons) this.dragon(d, dt, scare(d, 14), startled);
     for (const w of this.wallabies) this.wallaby(w, dt, scare(w, 24), startled);
     if (this.monster) this.lakeMonster(this.monster, dt, cars);
+    for (const m of this.mermaids) this.mermaid(m, dt, cars);
     this.ski?.update(dt);
     for (const b of this.birds) {
       b.t += dt;
@@ -611,6 +672,36 @@ export class Critters {
     m.flipper.rotation.z = m.mode === 'up' ? Math.sin(m.t * 3) * 0.6 : 0;
     const blink = (m.t % 4) < 0.15 ? 0.15 : 1;
     for (const e of m.eyes) e.scale.y = blink;
+  }
+
+  // Flicks her tail; turns to wave at players who come close, and says hello once per visit.
+  mermaid(m, dt, cars) {
+    m.t += dt;
+    let near = null, nd = 40;
+    cars.forEach((c, i) => {
+      const d = Math.hypot(c.x - m.x, c.z - m.z);
+      if (d < nd) { nd = d; near = c; }
+      if (d < 40 && !m.near.has(i)) {
+        m.near.add(i);
+        this.sightings.push({ x: m.x, z: m.z, cars: [i], text: 'A real mermaid! She waved at me!' });
+      } else if (d > 80) m.near.delete(i);
+    });
+    let look = 0;
+    if (near) {
+      const d = Math.atan2(near.x - m.x, -(near.z - m.z)) - m.heading;
+      look = Math.max(-1.3, Math.min(1.3, Math.atan2(Math.sin(d), Math.cos(d))));
+    }
+    const k = Math.min(1, dt * 3);
+    m.look += (look - m.look) * k;
+    m.wave += ((near ? 1 : 0) - m.wave) * k;
+    m.upper.rotation.y = -m.look * 0.6;
+    m.head.rotation.y = -m.look * 0.4;
+    m.head.rotation.z = Math.sin(m.t * 0.7) * 0.06;
+    m.hair.rotation.x = 0.12 + Math.sin(m.t * 1.1) * 0.05;
+    m.arms[1].rotation.z = 0.2 + m.wave * (2.4 + Math.sin(m.t * 9) * 0.35);
+    m.tail.rotation.x = Math.sin(m.t * 1.3) * 0.08;
+    m.tip.rotation.x = Math.sin(m.t * 1.3 - 0.6) * 0.25;
+    m.fin.rotation.x = Math.sin(m.t * 1.3 - 1.2) * 0.5;
   }
 
   pose(b, speed) {
