@@ -89,12 +89,13 @@ def export(area: Area) -> Path:
         if not any(0 <= x < W and 0 <= y < H for ring in rings for x, y in ring):
             continue
         ring = rings[0]
-        gs = [float(height[min(max(int(y), 0), H - 1), min(max(int(x), 0), W - 1)]) for x, y in ring]
+        lo, hi = _ground_range(height, ring)
         key = b.get("osm") or str(b.get("overture"))
         buildings.append({
             "ring": [[round(x, 2), round(y, 2)] for x, y in ring],
-            "base": round(min(gs) - 0.3, 2),
-            "roof": round(max(gs) + max(b["height_m"], 2.5), 2),
+            "base": round(lo - 0.3, 2),
+            "groundHigh": round(hi, 2),
+            "roof": round(hi + max(b["height_m"], 2.5), 2),
             "wall": b.get("wall_colour") or _pick("w" + key, WALL_COLOURS),
             "roofColour": b.get("roof_colour") or _pick("r" + key, ROOF_COLOURS),
             "type": b.get("type"),
@@ -385,3 +386,20 @@ def _crisp_layer(img: Image.Image, lines, widths, colour, rng) -> Image.Image:
     base += rng.normal(0, 4, base.shape[:2]).astype(np.float32)[..., None]
     layer = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
     return Image.composite(layer, img, mask.filter(ImageFilter.GaussianBlur(0.6)))
+
+
+def _ground_range(height, ring) -> tuple[float, float]:
+    """Lowest and highest ground under a footprint, including its outline."""
+    H, W = height.shape
+    xs, ys = [x for x, _ in ring], [y for _, y in ring]
+    x0, y0 = max(int(min(xs)), 0), max(int(min(ys)), 0)
+    x1, y1 = min(int(max(xs)) + 2, W), min(int(max(ys)) + 2, H)
+    if x1 <= x0 or y1 <= y0:
+        g = float(height[min(max(int(ys[0]), 0), H - 1), min(max(int(xs[0]), 0), W - 1)])
+        return g, g
+    mask = Image.new("L", (x1 - x0, y1 - y0), 0)
+    ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in ring], fill=1, outline=1)
+    vals = height[y0:y1, x0:x1][np.asarray(mask, dtype=bool)]
+    if vals.size == 0:
+        vals = height[y0:y1, x0:x1].ravel()
+    return float(vals.min()), float(vals.max())

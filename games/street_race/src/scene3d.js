@@ -89,7 +89,7 @@ function roofPlan(b, ring) {
   const r = fitRect(ring);
   if (!r || area > 900 || r.W < 3 || area / r.area < 0.8) return null;
   const rise = (r.W / 2 + OVERHANG) * PITCH;
-  const eave = Math.max(b.roof - rise, b.base + 3.0);
+  const eave = Math.max(b.roof - rise, (b.groundHigh ?? b.base + 0.3) + 2.6);
   return { ...r, eave, ridge: eave + rise, gable: shape === 'gabled', wallTop: eave + OVERHANG * PITCH };
 }
 
