@@ -85,7 +85,7 @@ def export(area: Area) -> Path:
     base_m = float(elev.min())
     height = (elev - base_m).astype("<f4")
     surf = surf_all[r0:r1, c0:c1].copy()
-    routes = [[(c["x"] - c0, c["y"] - r0) for c in drive]] + _detail_ways(area, c0, r0)
+    routes = [([(c["x"] - c0, c["y"] - r0) for c in drive], DETAIL_M)] + _detail_ways(area, c0, r0)
     detail = _detail_grid(routes, W, H)
     ids = ids_all[r0:r1, c0:c1]
     solid = (ids > 0).astype(np.uint8)
@@ -146,7 +146,16 @@ def export(area: Area) -> Path:
     # Ground texture in tiles: sharp near the routes, coarser further out; plus a small overview for the minimap.
     pal = np.array([[int(m["color"][i:i + 2], 16) for i in (1, 3, 5)] for m in man["materials"]], dtype=np.float32)
     pal[M["building_floor"]] = pal[M["paving"]]
-    marked = [[(x - c0, y - r0) for x, y in r["points"]] for r in all_roads if r["type"] in MARKED_ROADS and r.get("width_m", 0) >= 6]
+    marked = []
+    for r in all_roads:
+        if r["type"] not in MARKED_ROADS or r.get("width_m", 0) < 6:
+            continue
+        pts = [(x - c0, y - r0) for x, y in r["points"]]
+        n = r.get("lanes") or 0
+        if r.get("oneway") and n >= 2:
+            marked += [run for k in range(1, n) for run in _offset_runs(pts, (k - n / 2) * r["width_m"] / n, lambda x, y: True, min_len=2)]
+        elif not r.get("oneway"):
+            marked.append(pts)
     tiles = _ground_tiles(out, surf, pal, M, footpaths, local, marked, detail, nprng)
     _minimap(out, surf, pal, M, local)
 
@@ -157,6 +166,18 @@ def export(area: Area) -> Path:
     (out / "surface.bin").write_bytes(np.ascontiguousarray(surf, dtype=np.uint8).tobytes())
     path = [[round(c["x"] - c0, 2), round(c["y"] - r0, 2)] for c in drive]
     roads = _named_roads(json.loads((world / "roads.json").read_text()), c0, r0, W, H)
+    medians = []
+    for m in json.loads((world / "medians.json").read_text()):
+        pts = [[round(x - c0, 2), round(y - r0, 2), g] for x, y, g in m["points"]]
+        if not any(0 <= x < W and 0 <= y < H for x, y, _ in pts):
+            continue
+        medians.append(pts)
+        for x, y, g in pts:
+            r = g / 2 + 0.2
+            for cy in range(int(y - r), int(y + r) + 1):
+                for cx in range(int(x - r), int(x + r) + 1):
+                    if 0 <= cx < W and 0 <= cy < H and (cx + 0.5 - x) ** 2 + (cy + 0.5 - y) ** 2 <= r * r and solid[cy, cx] == 0:
+                        solid[cy, cx] = 4
     signs = [s for s in _junction_signs(roads, surf, solid, M) if detail.at(s["x"], s["z"])] + _landmark_signs(roads, height, surf, M, c0, r0)
     for sg in signs:
         if "width" in sg:
@@ -184,9 +205,9 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "props": props, "critters": _critters(area, c0, r0),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "props": props, "critters": _critters(area, c0, r0),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
-                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence)", "ground": "tiles/*.jpg (see tiles)"},
+                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
     }
     (out / "solid.bin").write_bytes(np.ascontiguousarray(solid).tobytes())
@@ -238,16 +259,20 @@ def _props(features: list[dict], c0: int, r0: int, surf, solid, M) -> list[dict]
 
 def _detail_ways(area: Area, c0: int, r0: int) -> list:
     path = ROOT / "landmarks.toml"
-    wanted = {d["osm_way"] for d in (tomllib.loads(path.read_text()).get("detail", []) if path.exists() else [])}
+    wanted = tomllib.loads(path.read_text()).get("detail", []) if path.exists() else []
     if not wanted:
         return []
     els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
     nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
     out = []
     for e in els:
-        if e["type"] == "way" and e["id"] in wanted:
-            pts = [area.to_grid(nodes[n]["lat"], nodes[n]["lon"]) for n in e["nodes"] if n in nodes]
-            out.append([(x - c0, y - r0) for x, y in pts])
+        if e["type"] != "way":
+            continue
+        for d in wanted:
+            if e["id"] == d.get("osm_way") or (d.get("name") and e.get("tags", {}).get("name") == d["name"] and "highway" in e["tags"]):
+                pts = [area.to_grid(nodes[n]["lat"], nodes[n]["lon"]) for n in e["nodes"] if n in nodes]
+                out.append(([(x - c0, y - r0) for x, y in pts], d.get("radius", DETAIL_M)))
+                break
     return out
 
 
@@ -255,10 +280,10 @@ def _detail_grid(routes, W: int, H: int, cell: int = 10) -> _Detail:
     gx = (np.arange(W // cell + 1) + 0.5) * cell
     gy = (np.arange(H // cell + 1) + 0.5) * cell
     d2 = np.full((len(gy), len(gx)), np.inf)
-    for route in routes:
+    for route, radius in routes:
         for x, y in _densify(route, cell):
-            d2 = np.minimum(d2, (gx[None, :] - x) ** 2 + (gy[:, None] - y) ** 2)
-    return _Detail(d2 <= DETAIL_M ** 2, cell)
+            d2 = np.minimum(d2, ((gx[None, :] - x) ** 2 + (gy[:, None] - y) ** 2) / radius ** 2)
+    return _Detail(d2 <= 1, cell)
 
 
 def _ground_tiles(out: Path, surf, pal, M, footpaths, roads, marked, detail: _Detail, nprng) -> dict:
@@ -337,6 +362,7 @@ def _named_roads(all_roads: list[dict], c0: int, r0: int, W: int, H: int) -> lis
         if not r.get("name") or not any(0 <= x < W and 0 <= y < H for x, y in pts):
             continue
         out.append({"name": r["name"], "type": r["type"], "width": r.get("width_m", 6),
+                    "oneway": r.get("oneway", False), "lanes": r.get("lanes"),
                     "points": [[round(x, 2), round(y, 2)] for x, y in pts]})
     return out
 

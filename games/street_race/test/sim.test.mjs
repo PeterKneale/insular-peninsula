@@ -149,7 +149,9 @@ const nearestTree = (race, car) => {
       // Needs a clear run-up.
       const h = Math.atan2(t.x - car.x, -(t.z - car.z)), [fx, fz] = fwd(h);
       const sx = t.x - fx * 12, sz = t.z - fz * 12;
-      if (!race.footprintHits(sx, sz, h).length && !race.footprintHits(t.x - fx * 4, t.z - fz * 4, h).length) { best = t; bd = d; }
+      let clear = true;
+      for (let k = 12; k >= 4 && clear; k--) clear = !race.footprintHits(t.x - fx * k, t.z - fz * k, h).length;
+      if (clear) { best = t; bd = d; }
     }
   }
   return best;
@@ -267,20 +269,22 @@ const aimAt = (car, t, back) => {
   check('traffic spawns, with a school bus and a fire truck', race.npcs.length >= 8 && race.npcs.some(n => n.spec.id === 'bus') && race.npcs.some(n => n.spec.id === 'firetruck'), `${race.npcs.length} vehicles`);
   let busStopped = false;
   let samples = 0, onRoad = 0, inside = 0, fastest = 0;
+  for (const c of race.cars) c.frozen = 999;
   for (let t = 0; t < 120; t += 1 / CFG.physicsHz) {
     race.step([{}, {}], 1 / CFG.physicsHz);
     for (const n of race.npcs) {
       samples++;
       if (ground.isRoad(n.x, n.z)) onRoad++;
       if (ground.blocked(n.x, n.z)) inside++;
-      fastest = Math.max(fastest, n.speed);
+      if (n.chase === null && !n.knocked) fastest = Math.max(fastest, n.speed / (TRAFFIC.fastRoads[race.graph.roads[n.edge.ri].type] || 1));
       if (n.spec.id === 'bus' && n.dwell > 0) busStopped = true;
     }
   }
+  for (const c of race.cars) c.frozen = 0;
   const moved = race.npcs.filter(n => n.speed > 1).length;
   check('traffic keeps to the roads', onRoad / samples > 0.85, `${(100 * onRoad / samples).toFixed(0)}% of samples on asphalt`);
   check('traffic never drives into buildings', inside === 0);
-  check('traffic keeps to the speed limit', fastest <= 14.1, `top ${(fastest * 3.6).toFixed(0)} km/h`);
+  check('traffic keeps to the speed limit', fastest <= 14.1, `top ${(fastest * 3.6).toFixed(0)} km/h in a 50 zone`);
   check('the school bus pulls up at a stop', busStopped);
   check('traffic keeps moving', moved >= race.npcs.length / 2, `${moved} of ${race.npcs.length} moving`);
 
@@ -309,7 +313,7 @@ const aimAt = (car, t, back) => {
   // Ramming traffic sets the police on you; they catch a car that waits, which pulls over and starts again.
   const cops = race.npcs.filter(c => c.spec.police);
   check('police patrol in the traffic', cops.length === 2);
-  check('crashing into traffic sends police after you', ev2.some(e => e.type === 'wanted' && e.car === 0) && cops.some(c => c.chase === 0),
+check('crashing into traffic sends police after you', ev2.some(e => e.type === 'wanted' && e.car === 0) && cops.some(c => c.chase === 0),
     `${cops.filter(c => c.chase === 0).length} chasing`);
   const d0 = Math.min(...cops.map(c => Math.hypot(c.x - car.x, c.z - car.z)));
   let caughtAt = null, track = [];

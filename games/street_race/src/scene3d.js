@@ -13,6 +13,7 @@ export function buildWorld(scene3, data, ground, tiles) {
   scene3.add(sunLight(data));
   scene3.add(terrain(data, ground, tiles), buildings(data));
   if (data.kerbs?.length) scene3.add(kerbs(data, ground));
+  if (data.medians?.length) scene3.add(medians(data, ground));
   const treeView = new TreeView(data, ground);
   scene3.add(...treeView.meshes);
   return { trees: treeView };
@@ -203,6 +204,32 @@ function kerbs(data, ground) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xc4c0b6, side: THREE.DoubleSide }));
+  m.receiveShadow = true;
+  return m;
+}
+
+// Raised concrete medians between the carriageways of divided roads.
+function medians(data, ground) {
+  const pos = [], H = 0.22;
+  for (const line of data.medians) {
+    for (let i = 1; i < line.length; i++) {
+      const [x0, z0, g0] = line[i - 1], [x1, z1, g1] = line[i], L = Math.hypot(x1 - x0, z1 - z0);
+      if (L < 0.05) continue;
+      const ux = -(z1 - z0) / L, uz = (x1 - x0) / L;
+      const y0 = ground.heightAt(x0, z0) + H, y1 = ground.heightAt(x1, z1) + H;
+      const a = [x0 - ux * g0 / 2, y0, z0 - uz * g0 / 2], b = [x0 + ux * g0 / 2, y0, z0 + uz * g0 / 2];
+      const c = [x1 + ux * g1 / 2, y1, z1 + uz * g1 / 2], d = [x1 - ux * g1 / 2, y1, z1 - uz * g1 / 2];
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (const [p, q] of [[a, d], [c, b]]) {
+        const pl = [p[0], p[1] - H - 0.1, p[2]], ql = [q[0], q[1] - H - 0.1, q[2]];
+        pos.push(...pl, ...p, ...q, ...pl, ...q, ...ql);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xb9b4aa, side: THREE.DoubleSide }));
   m.receiveShadow = true;
   return m;
 }

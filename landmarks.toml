@@ -12,3 +12,7 @@ count = 6
 # Extra places drawn in full detail (sharp ground, kerbs, signs, dense trees), besides the race routes.
 [[detail]]
 osm_way = 23051518  # the park road through Manly Dam, from the King Street gate past the picnic areas
+
+[[detail]]
+name = "Condamine Street"
+radius = 90

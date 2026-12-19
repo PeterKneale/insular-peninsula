@@ -76,6 +76,100 @@ ROAD_WIDTH_M = {
     "residential": 7, "unclassified": 6, "living_street": 5, "service": 4, "road": 6,
     "pedestrian": 4, "track": 3, "footway": 2, "path": 1.5, "cycleway": 2, "bridleway": 2, "steps": 2,
 }
+LANE_M, MEDIAN_M = 3.2, 2.0
+DUAL_TYPES = {"motorway", "trunk", "primary", "secondary"}
+CROSSING_TYPES = {"trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street",
+                  "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+
+
+def _lanes(t: dict) -> int | None:
+    try:
+        return int(t.get("lanes", "").split(";")[0])
+    except ValueError:
+        return None
+
+
+def _road_width_m(t: dict) -> float:
+    lanes = _lanes(t) if t.get("oneway") in ("yes", "-1") else None
+    return _meters(t.get("width")) or (lanes * LANE_M + 0.6 if lanes else ROAD_WIDTH_M[t["highway"]])
+
+
+def _dual_carriageways(ways, ras, v: float):
+    """Pushes paired one-way carriageways apart to fit their lanes and a median; returns moved nodes and medians."""
+    cand = []
+    for l in ways:
+        t = l.tags
+        if t.get("oneway") in ("yes", "-1") and t.get("name") and t["highway"] in DUAL_TYPES:
+            c = l.coords[::-1] if t["oneway"] == "-1" else l.coords
+            cand.append((l, c, np.array(ras.xy(c), float), _road_width_m(t) / v))
+    moved, medians = {}, []
+    for l, coords, P, w in cand:
+        partners = [Q for m, _, Q, _ in cand if m is not l and m.tags["name"] == l.tags["name"]]
+        if not partners:
+            continue
+        half = min(w, (3 * LANE_M + 0.6) / v) / 2 + MEDIAN_M / v / 2
+        run = []
+        for k, p in enumerate(P):
+            t = P[min(k + 1, len(P) - 1)] - P[max(k - 1, 0)]
+            t /= np.linalg.norm(t) or 1
+            best = None
+            for Q in partners:
+                for a, b in zip(Q[:-1], Q[1:]):
+                    ab = b - a
+                    L = float(ab @ ab) or 1.0
+                    if (ab / L ** 0.5) @ t > -0.8:
+                        continue
+                    q = a + ab * min(1.0, max(0.0, float((p - a) @ ab) / L))
+                    d = float(np.linalg.norm(p - q))
+                    if d < 30 / v and abs(float((q - p) @ t)) <= 0.4 * d + 1e-6 and (best is None or d < best[0]):
+                        best = (d, q)
+            if best is None or best[0] < 1e-3:
+                if len(run) > 1:
+                    medians.append((l.tags["name"], run))
+                run = []
+                continue
+            d, q = best
+            m = (p + q) / 2
+            new_half = max(d / 2, min(half, d / 2 * 1.6))
+            moved.setdefault(coords[k], tuple(m + (p - q) / d * new_half))
+            gap = (new_half - w / 2) * v * 2
+            if t[1] > 0 or (t[1] == 0 and t[0] > 0):
+                if gap >= 0.8:
+                    run.append((float(m[0]), float(m[1]), gap))
+                elif len(run) > 1:
+                    medians.append((l.tags["name"], run))
+                    run = []
+        if len(run) > 1:
+            medians.append((l.tags["name"], run))
+    return moved, medians
+
+
+def _median_gaps(medians, crossings, v: float, step: float = 2.0, clear: float = 9.0):
+    """Medians sampled every `step` metres, broken wherever another street crosses."""
+    out = []
+    for name, run in medians:
+        segs = [(np.array(a, float), np.array(b, float)) for n, pts in crossings if n != name for a, b in zip(pts[:-1], pts[1:])]
+        dense = []
+        for (x0, y0, g0), (x1, y1, g1) in zip(run[:-1], run[1:]):
+            n = max(1, int(math.hypot(x1 - x0, y1 - y0) * v / step))
+            dense += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, g0 + (g1 - g0) * i / n) for i in range(n)]
+        dense.append(run[-1])
+        part = []
+        for x, y, g in dense:
+            p = np.array((x, y))
+            hit = any(np.linalg.norm(p - (a + (b - a) * min(1.0, max(0.0, float((p - a) @ (b - a)) / (float((b - a) @ (b - a)) or 1.0))))) * v < clear
+                      for a, b in segs if min(a[0], b[0]) - 20 < x < max(a[0], b[0]) + 20 and min(a[1], b[1]) - 20 < y < max(a[1], b[1]) + 20)
+            if hit:
+                if len(part) > 1:
+                    out.append({"name": name, "points": part})
+                part = []
+            else:
+                part.append([round(x, 1), round(y, 1), round(g, 2)])
+        if len(part) > 1:
+            out.append({"name": name, "points": part})
+    return out
+
+
 PATH_MATERIAL = {"footway": "paving", "pedestrian": "paving", "steps": "paving", "cycleway": "paving",
                  "path": "dirt_path", "bridleway": "dirt_path", "track": "gravel"}
 DEFAULT_BUILDING_M = {"house": 6, "detached": 6, "semidetached_house": 6, "residential": 6, "terrace": 7,
@@ -102,6 +196,7 @@ def building_height_m(t: dict) -> float:
 
 
 OVERLAP_SKIP = 0.3
+ROAD_OVERLAP_SKIP = 0.05
 
 
 def overture_height_m(b, footprint_m2: float) -> float:
@@ -207,15 +302,18 @@ def build(area: Area) -> Path:
     roads_out = []
     ways = [l for l in feats.lines if "highway" in l.tags and l.tags["highway"] in ROAD_WIDTH_M]
     ways.sort(key=lambda l: ROAD_WIDTH_M[l.tags["highway"]])
+    moved, medians = _dual_carriageways(ways, ras, v)
+    crossing_lines = []
     for l in ways:
         t = l.tags
         if t.get("tunnel") in ("yes", "culvert") or t.get("area") == "yes" or len(l.coords) < 2:
             continue
-        pts = ras.xy(l.coords)
+        coords = l.coords[::-1] if t.get("oneway") == "-1" else l.coords
+        pts = [moved.get(c, p) for c, p in zip(coords, ras.xy(coords))]
         if not ras.in_view(pts):
             continue
         hw = t["highway"]
-        width = _meters(t.get("width")) or ROAD_WIDTH_M[hw]
+        width = _road_width_m(t)
         mat = M[PATH_MATERIAL.get(hw, "asphalt")]
         if hw in ("path", "footway") and t.get("surface") in ("asphalt", "paved", "concrete", "paving_stones"):
             mat = M["paving"]
@@ -225,8 +323,15 @@ def build(area: Area) -> Path:
             r = w / 2
             for x, y in (pts[0], pts[-1]):
                 draw.ellipse((x - r, y - r, x + r, y + r), fill=mat)
+        if hw in CROSSING_TYPES:
+            crossing_lines.append((t.get("name"), pts))
         roads_out.append({"id": l.osm_id, "type": hw, "name": t.get("name"), "width_m": width,
+                          "oneway": t.get("oneway") in ("yes", "-1"), "lanes": _lanes(t),
                           "bridge": t.get("bridge") == "yes", "points": [[round(x, 1), round(y, 1)] for x, y in pts]})
+    medians_out = _median_gaps(medians, crossing_lines, v)
+    for run in medians_out:
+        pts = run["points"]
+        draw.line([(x, y) for x, y, _ in pts], fill=M["concrete"], width=max(1, round(sum(g for *_, g in pts) / len(pts) / v)))
 
     # Buildings: ids layer, then flat roofs at (lowest ground under footprint + height).
     ground = np.round((elev - math.floor(float(elev.min()) - 1)) / v).astype(np.int32)
@@ -253,7 +358,7 @@ def build(area: Area) -> Path:
     osm_count = len(buildings)
 
     # Overture fills gaps: skip its copies of OSM, and anything mostly covering an OSM building.
-    added = 0
+    added = on_roads = 0
     for ob in overture.load(overture.fetch(area)):
         if "OpenStreetMap" in ob.sources:
             continue
@@ -267,6 +372,10 @@ def build(area: Area) -> Path:
         taken = np.array(ids_img.crop((x0, y0, x1, y1)), dtype=np.int32) > 0
         if (taken & inside).sum() > OVERLAP_SKIP * inside.sum():
             continue
+        on_road = np.array(surface.crop((x0, y0, x1, y1))) == M["asphalt"]
+        if (on_road & inside).sum() > ROAD_OVERLAP_SKIP * inside.sum():
+            on_roads += 1
+            continue
         bid = len(buildings) + 1
         ids_img.paste(bid, mk[0], mk[1])
         surface.paste(M["building_floor"], mk[0], mk[1])
@@ -278,7 +387,7 @@ def build(area: Area) -> Path:
             "footprint": [[[round(x, 1), round(y, 1)] for x, y in ras.xy(r)] for r in ob.rings],
         })
         added += 1
-    print(f"Buildings: {osm_count} from OpenStreetMap, {added} added from Overture")
+    print(f"Buildings: {osm_count} from OpenStreetMap, {added} added from Overture, {on_roads} skipped on roads")
     _apply_facades(buildings)
     ids = np.array(ids_img, dtype=np.int32)
     has = ids > 0
@@ -342,7 +451,7 @@ def build(area: Area) -> Path:
     Image.fromarray(structure.astype(np.uint8)).save(out / "structures.png")
     Image.fromarray(ids.astype(np.uint16)).save(out / "building_ids.png")
     for name, obj in (("buildings", buildings), ("roads", roads_out), ("features", points_out),
-                      ("barriers", barriers_out), ("captures", captures_out)):
+                      ("barriers", barriers_out), ("captures", captures_out), ("medians", medians_out)):
         (out / f"{name}.json").write_text(json.dumps(obj, separators=(",", ":")))
 
     s, w, n, e = area.bbox()

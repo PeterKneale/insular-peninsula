@@ -195,6 +195,11 @@ export class Race {
     const special = ['bus', 'firetruck', ...(this.police ? ['police', 'police'] : [])];
     const types = [...special, ...Array.from({ length: this.trafficCount }, (_, i) => TRAFFIC.types[i % TRAFFIC.types.length])];
     this.npcs = spawnTraffic(this.graph, this.trafficCount ? types.length : 0, this.keepClear(), this.rnd, types);
+    if (this.trafficCount) {
+      for (const [street, count] of Object.entries(TRAFFIC.busy)) {
+        this.npcs.push(...spawnTraffic(this.graph, count, this.keepClear(), this.rnd, TRAFFIC.types, street, 100 + this.npcs.length));
+      }
+    }
     for (const n of this.npcs) this.settle(n);
     for (const car of this.cars) this.settle(car);
   }
@@ -223,6 +228,10 @@ export class Race {
         continue;
       }
       const hit = driveNpc(n, this.graph, all.filter(o => o !== n), dt, this.rnd, blocked);
+      if (n.gone) {
+        this.replaceNpc(n);
+        continue;
+      }
       if (hit > CFG.wallThreshold) {
         this.damage(n, (hit - CFG.wallThreshold) * CFG.wallDamage, 'wall');
         this.events.push({ type: 'crash', car: n.id, npc: true, impact: hit });
@@ -338,7 +347,7 @@ export class Race {
   }
 
   replaceNpc(old) {
-    const [fresh] = spawnTraffic(this.graph, 1, this.keepClear(), this.rnd, [old.spec.id]);
+    const [fresh] = spawnTraffic(this.graph, 1, this.keepClear(), this.rnd, [old.spec.id], old.beat);
     if (!fresh) { old.wrecked = 1; return; }
     Object.assign(fresh, { id: old.id });
     this.settle(fresh);
@@ -647,13 +656,15 @@ export class Race {
       const [rx, rz] = right(c.heading), side = sgn * j / m * (n[0] * rx + n[1] * rz);
       if (Math.abs(side) > CFG.rollBumpThreshold) c.rollV -= Math.sign(side) * (Math.abs(side) - CFG.rollBumpThreshold) * CFG.rollKick;
     }
+    const closing = [-(a.vx * n[0] + a.vz * n[1]), b.vx * n[0] + b.vz * n[1]];
     a.vx += j / ma * n[0]; a.vz += j / ma * n[1];
     b.vx -= j / mb * n[0]; b.vz -= j / mb * n[1];
     const impact = -vrel;
     if (impact <= CFG.bumpThreshold) return;
-    for (const [p, o] of [[a, b], [b, a]]) {
+    for (const [p, o, k] of [[a, b, 0], [b, a, 1]]) {
       if (p.npc || !o.npc) continue;
-      if (o.chase === p.id) { this.bust(p); this.release(o, true); } else this.offence(p, 'crash');
+      const atFault = closing[k] > 3;
+      if (o.chase === p.id) { this.bust(p); this.release(o, true); } else if (atFault) this.offence(p, 'crash');
     }
     const base = (impact - CFG.bumpThreshold) * CFG.bumpDamage;
     const nose = (car, towardOther) => {

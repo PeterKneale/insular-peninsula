@@ -4,13 +4,22 @@
 - [ ] Ducks on Manly Dam, and a friendly lake monster in the water
 
 ## Next
+- [ ] BUG: a bottomless hole in Manly Dam
+- [ ] BUG: some of the dam water is lumpy instead of flat
+- [ ] A ski jump in the middle of Manly Dam
+- [ ] Section 1, 2, 3 and so on signs at the Manly Dam picnic areas
+- [ ] A fire danger rating sign at the Manly Dam entrance
+- [ ] A home icon on the minimap
+- [ ] The actual dam wall at Manly Dam
+- [ ] Condamine St as a dual carriageway: three lanes each way, a raised median and busier traffic
+- [ ] The Manly Dam playground (the orange area by the water) with a fence around it, swings, a slide and more
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
 - [ ] A sign for the UNSW Water Research Laboratory
 - [ ] Signs for David Thomas Reserve (after the map is bigger)
-- [ ] The Mermaid Pools, with a mermaid sitting there (after the map is bigger)
-- [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure"
+- [ ] The Mermaid Pools, with a sign and a mermaid sitting there
+- [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure", chosen on the suburb overview map with markers for home, the school, the dam and the Mermaid Pools
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
