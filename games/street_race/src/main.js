@@ -534,7 +534,9 @@ function emitDamage(car, dt) {
   if (surf.max < 1 && car.speed > 6 && Math.random() < dt * car.speed) particles.emit(car.x - fx * 2, car.y + 0.3, car.z - fz * 2, 'dust');
 }
 
-const overview = new THREE.PerspectiveCamera(50, 1, 1, 2000);
+const overview = new THREE.PerspectiveCamera(50, 1, 1, 6000);
+const OVERVIEW_MIN_H = 140, OVERVIEW_MARGIN = 45, OVERVIEW_TILT = 0.38;
+let overviewView = null;
 const OVERVIEW_LAYER = 6;
 overview.layers.enable(OVERVIEW_LAYER);
 
@@ -631,8 +633,16 @@ function render(dt) {
   });
   // Three players: the spare quarter shows the whole race from above.
   if (race.cars.length === 3) {
-    const r = rects[3], p = race.course.path, cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
-    overview.position.set(cx, 420, cz + 160);
+    // Centred on the cars and high enough to fit them all, easing between framings.
+    const r = rects[3], xs = race.cars.map(c => c.x), zs = race.cars.map(c => c.z);
+    const halfX = (Math.max(...xs) - Math.min(...xs)) / 2 + OVERVIEW_MARGIN, halfZ = (Math.max(...zs) - Math.min(...zs)) / 2 + OVERVIEW_MARGIN;
+    const tan = Math.tan(THREE.MathUtils.degToRad(overview.fov / 2)), aspect = r.w / r.h;
+    const want = { x: (Math.max(...xs) + Math.min(...xs)) / 2, z: (Math.max(...zs) + Math.min(...zs)) / 2, h: Math.max(OVERVIEW_MIN_H, halfZ * 1.2 / tan, halfX / (tan * aspect)) };
+    if (!overviewView) overviewView = want;
+    const k = 1 - Math.exp(-dt * 2.5);
+    for (const f of ['x', 'z', 'h']) overviewView[f] += (want[f] - overviewView[f]) * k;
+    const { x: cx, z: cz, h } = overviewView;
+    overview.position.set(cx, h, cz + h * OVERVIEW_TILT);
     overview.lookAt(cx, 0, cz);
     overviewMarkers.forEach((m, i) => {
       const car = race.cars[i];
@@ -643,7 +653,11 @@ function render(dt) {
     overview.updateProjectionMatrix();
     renderer.setViewport(r.x, r.y, r.w, r.h);
     renderer.setScissor(r.x, r.y, r.w, r.h);
+    // No haze from up high.
+    const fog = scene3.fog;
+    scene3.fog = null;
     renderer.render(scene3, overview);
+    scene3.fog = fog;
   }
 }
 

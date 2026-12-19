@@ -19,6 +19,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] The three-player overview map zooms in and out to keep every player in view
 - [x] Shop signs: HammerBarn on the Bunnings building, and SWAP ITT (trading cards) and Four Brothers Espresso on Condamine St by King St (spots approximate until we know the real ones)
 - [x] BUG: player 2's boost firing by itself: boost now fires on the press (not while held) and stuck keys are cleared when the window loses focus
 - [x] The Condamine St median is a kerb you can drive over with a bump
