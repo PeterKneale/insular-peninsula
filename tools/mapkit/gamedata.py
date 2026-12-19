@@ -172,6 +172,7 @@ def export(area: Area) -> Path:
         if 0 <= x < W and 0 <= y < H and solid[y, x] == 0 and surf[y, x] != M["asphalt"]:
             solid[y, x] = 3
     fences = _fences(area, c0, r0, signs, surf, solid, ids, M)
+    props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
     scene = {
         "format": "mapkit-gamedata", "version": 1, "name": area.name,
         "width": W, "depth": H, "cell_m": 1.0, "texture_px_per_m": TEX_PX_PER_M,
@@ -183,7 +184,7 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "critters": _critters(area, c0, r0),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "props": props, "critters": _critters(area, c0, r0),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -214,6 +215,25 @@ class _Detail:
     def overlaps(self, x0, y0, x1, y1) -> bool:
         h, w = self.mask.shape
         return bool(self.mask[max(y0 // self.cell, 0):min(y1 // self.cell + 1, h), max(x0 // self.cell, 0):min(x1 // self.cell + 1, w)].any())
+
+
+PROP_KINDS = {"amenity:bbq": "bbq", "leisure:picnic_table": "picnic_table", "amenity:shelter": "shelter"}
+
+
+def _props(features: list[dict], c0: int, r0: int, surf, solid, M) -> list[dict]:
+    """Park furniture from OSM points; barbecues and tables are solid, shelters only at their posts."""
+    H, W = surf.shape
+    out = []
+    for f in features:
+        kind = PROP_KINDS.get(f["kind"])
+        x, z = f["x"] - c0, f["y"] - r0
+        if not kind or not (0 <= x < W and 0 <= z < H) or surf[int(z), int(x)] == M["asphalt"]:
+            continue
+        yaw = int(hashlib.md5(f"{kind}{x:.1f}{z:.1f}".encode()).hexdigest(), 16) % 360
+        out.append({"kind": kind, "x": round(x, 2), "z": round(z, 2), "yaw": round(math.radians(yaw), 3)})
+        if kind != "shelter" and solid[int(z), int(x)] == 0:
+            solid[int(z), int(x)] = 3
+    return out
 
 
 def _detail_ways(area: Area, c0: int, r0: int) -> list:

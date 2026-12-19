@@ -19,6 +19,13 @@ export function buildSigns(scene3, data, ground) {
     group.add(g);
   }
   for (const f of data.fences || []) group.add(fence(f, ground));
+  for (const p of data.props || []) {
+    const g = p.kind === 'bbq' ? parkBbq(smoke) : p.kind === 'picnic_table' ? picnicTable() : p.kind === 'shelter' ? shelter() : null;
+    if (!g) continue;
+    g.position.set(p.x, ground.heightAt(p.x, p.z), p.z);
+    g.rotation.y = p.yaw;
+    group.add(g);
+  }
   scene3.add(group);
   group.updateMatrixWorld(true);
   // Smoke sources come back in world coordinates.
@@ -379,5 +386,48 @@ function fence(f, ground) {
       g.add(p);
     }
   }
+  return g;
+}
+
+const part = (w, h, d, mat, x, y, z) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  return m;
+};
+const TIMBER = new THREE.MeshLambertMaterial({ color: 0x8a6a48 });
+const STEEL = new THREE.MeshLambertMaterial({ color: 0xb9bec4 });
+const BRICK = new THREE.MeshLambertMaterial({ color: 0x9c5a3c });
+const PLATE = new THREE.MeshLambertMaterial({ color: 0x2a2a2a });
+
+// Coin-free electric park barbecue: brick base, stainless top and a dark hotplate.
+function parkBbq(smoke) {
+  const g = new THREE.Group();
+  g.add(part(1.6, 0.85, 0.8, BRICK, 0, 0.425, 0), part(1.7, 0.08, 0.9, STEEL, 0, 0.89, 0), part(0.9, 0.03, 0.6, PLATE, -0.25, 0.945, 0),
+    part(0.25, 0.12, 0.08, STEEL, 0.55, 0.95, 0.3));
+  const puff = new THREE.Object3D();
+  puff.position.set(-0.25, 1.1, 0);
+  g.add(puff);
+  smoke.push(puff);
+  return g;
+}
+
+function picnicTable() {
+  const g = new THREE.Group();
+  g.add(part(1.8, 0.06, 0.8, TIMBER, 0, 0.75, 0));
+  for (const s of [-1, 1]) {
+    g.add(part(1.8, 0.05, 0.3, TIMBER, 0, 0.45, s * 0.65));
+    g.add(part(0.08, 0.75, 1.5, TIMBER, s * 0.7, 0.37, 0));
+  }
+  return g;
+}
+
+function shelter() {
+  const g = new THREE.Group(), roof = new THREE.MeshLambertMaterial({ color: 0x4d6b52 });
+  for (const x of [-2.2, 2.2]) for (const z of [-1.6, 1.6]) g.add(part(0.15, 2.5, 0.15, TIMBER, x, 1.25, z));
+  const r = part(5.2, 0.12, 4, roof, 0, 2.6, 0);
+  r.rotation.x = 0.06;
+  g.add(r);
+  g.add(picnicTable());
   return g;
 }

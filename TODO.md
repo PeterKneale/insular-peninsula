@@ -1,13 +1,12 @@
 # Street Race todo
 
 ## Doing
-- [ ] Barbecues at the Manly Dam picnic areas
+- [ ] Ducks on Manly Dam, and a friendly lake monster in the water
 
 ## Next
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
-- [ ] Ducks on Manly Dam, and a friendly lake monster in the water
 - [ ] A sign for the UNSW Water Research Laboratory
 - [ ] Signs for David Thomas Reserve (after the map is bigger)
 - [ ] The Mermaid Pools, with a mermaid sitting there (after the map is bigger)
@@ -22,6 +21,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Barbecues (with a wisp of smoke), picnic tables and shelters from OpenStreetMap, including the Manly Dam picnic areas
 - [x] Map extended to the full 4 km x 4 km area (Manly Dam, its park road and picnic areas included), tiled ground, scrolling minimap
 - [x] Police on/off option on the start screen (Y or R)
 - [x] "Hey, that's the school!" when a player drives past the school
