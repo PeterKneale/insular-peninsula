@@ -16,7 +16,7 @@ export function buildSigns(scene3, data, ground) {
       : s.kind === 'park_section' ? parkSection(s)
       : s.kind === 'fire_danger' ? fireDanger(s, grey)
       : s.kind === 'shopfront' ? shopfront(s)
-      : s.kind === 'park_notice' ? parkNotice(s)
+      : s.kind === 'park_notice' || s.kind === 'entry_sign' ? parkNotice(s)
       : s.kind === 'speed_limit' ? speedLimit(s, grey)
       : s.kind === 'wildlife_warning' ? wildlifeWarning(grey) : null;
     if (!g) continue;
@@ -239,18 +239,18 @@ function placeSign(s, grey) {
   return g;
 }
 
-// Brown park board with white lettering, one line per \n.
+// Park board (brown and white unless the sign has colours), one line per \n.
 function parkNotice(s) {
-  const g = new THREE.Group(), brown = '#5b3a24', lines = (s.name || '').split('\n');
+  const g = new THREE.Group(), [brown, ink] = s.colours || ['#5b3a24', '#fff'], lines = (s.name || '').split('\n');
   const w = s.big ? 3.2 : 1.6, h = (s.big ? 0.62 : 0.4) * lines.length + 0.3, post = new THREE.MeshLambertMaterial({ color: 0x6e5236 });
   for (const px of [-w / 2 + 0.25, w / 2 - 0.25]) g.add(box(0.14, 1.2 + h, 0.14, post, px, (1.2 + h) / 2, -0.1));
   const tex = canvasTex(512, Math.round(512 * h / w), (x, cw, ch) => {
     x.fillStyle = brown;
     x.fillRect(0, 0, cw, ch);
-    x.strokeStyle = '#fff';
+    x.strokeStyle = ink;
     x.lineWidth = 6;
     x.strokeRect(8, 8, cw - 16, ch - 16);
-    x.fillStyle = '#fff';
+    x.fillStyle = ink;
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     const size = Math.min((ch - 30) / lines.length * 0.75, 64);

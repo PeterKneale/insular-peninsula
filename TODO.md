@@ -1,11 +1,10 @@
 # Street Race todo
 
 ## Doing
-- [ ] A sign for the UNSW Water Research Laboratory
+- [ ] Signs for David Thomas Reserve
 
 ## Next
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
-- [ ] Signs for David Thomas Reserve (after the map is bigger)
 - [ ] The Mermaid Pools, with a sign and a mermaid sitting there
 - [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure", chosen on the suburb overview map with markers for home, the school, the dam and the Mermaid Pools
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
@@ -18,6 +17,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] A UNSW Water Research Laboratory sign at its King Street site (plain board, no logo)
 - [x] More Manly Dam signs: the park's name at the gate, a 20 km/h limit, wallaby warning signs and a water skiing notice
 - [x] The three-player overview map zooms in and out to keep every player in view
 - [x] Shop signs: HammerBarn on the Bunnings building, and SWAP ITT (trading cards) and Four Brothers Espresso on Condamine St by King St (spots approximate until we know the real ones)

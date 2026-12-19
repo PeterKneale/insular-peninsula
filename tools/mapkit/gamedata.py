@@ -201,6 +201,7 @@ def export(area: Area) -> Path:
     fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
     signs += _shop_signs(world, roads, c0, r0, W, H)
+    signs += _entry_signs(area, roads, c0, r0, surf, M)
     for sg in _park_road_signs(area, c0, r0, props, surf, M):
         signs.append(sg)
         x, y = int(sg["x"]), int(sg["z"])
@@ -411,6 +412,35 @@ def _playgrounds(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
                     solid[int(z), int(x)] = 0
             item["fence"] = {"kind": "playground_fence", "height": cfg.get("fence_height", 1.2), "runs": runs, "gate": gate}
         out.append(item)
+    return out
+
+
+def _entry_signs(area: Area, roads: list[dict], c0: int, r0: int, surf, M) -> list[dict]:
+    """A freestanding sign for each `[[entry_sign]]`, inside its OSM area where it comes closest to the named road."""
+    path = ROOT / "landmarks.toml"
+    cfgs = tomllib.loads(path.read_text()).get("entry_sign", []) if path.exists() else []
+    if not cfgs:
+        return []
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
+    H, W = surf.shape
+    out = []
+    for cfg in cfgs:
+        way = ways.get(cfg["area_osm_way"])
+        road = [p for r in roads if r["name"] == cfg["road"] for p in _densify(r["points"], 2)]
+        if not way or not road:
+            continue
+        ring = [(lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(nodes[n]["lat"], nodes[n]["lon"])) for n in way["nodes"] if n in nodes]
+        d, (px, py), (rx, ry) = min((math.dist(p, q), p, q) for p in _densify(ring, 1) for q in road)
+        ux, uy = (rx - px) / (d or 1), (ry - py) / (d or 1)
+        # Step back inside the area until off the road and footpath.
+        for back in np.arange(1.0, 8.0, 0.5):
+            x, y = px - ux * back, py - uy * back
+            if 0 <= x < W and 0 <= y < H and surf[int(y), int(x)] not in (M["asphalt"], M["paving"]):
+                break
+        out.append({"kind": "entry_sign", "name": cfg["name"], "colours": cfg.get("colours", ["#1d3557", "#ffffff"]),
+                    "x": round(x, 2), "z": round(y, 2), "facing": _heading(ux, uy), "big": True})
     return out
 
 

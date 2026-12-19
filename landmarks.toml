@@ -97,3 +97,10 @@ near = "King Street"
 along = -35
 side = "west"
 colours = ["#2b2b2b", "#f2e6d0"]
+
+# Freestanding signs inside an OSM area, where it comes closest to a road.
+[[entry_sign]]
+name = "UNSW\nWater Research\nLaboratory"
+area_osm_way = 182689240  # the university's King Street site
+road = "King Street"
+colours = ["#1d2b4f", "#ffffff"]
