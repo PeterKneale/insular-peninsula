@@ -12,7 +12,9 @@ export function buildSigns(scene3, data, ground) {
       : s.kind === 'street_name' ? streetSign(s, grey)
       : s.kind === 'school_sign' ? schoolSign(s)
       : s.kind === 'no_right_turn' ? noRightTurn(grey)
-      : s.kind === 'place_sign' ? placeSign(s, grey) : null;
+      : s.kind === 'place_sign' ? placeSign(s, grey)
+      : s.kind === 'park_section' ? parkSection(s)
+      : s.kind === 'fire_danger' ? fireDanger(s, grey) : null;
     if (!g) continue;
     g.position.set(s.x, ground.heightAt(s.x, s.z), s.z);
     if (s.facing !== undefined && s.facing !== null) g.rotation.y = -(s.facing + Math.PI);
@@ -228,6 +230,99 @@ function placeSign(s, grey) {
   const plain = new THREE.MeshLambertMaterial({ color: brown });
   const board = faced(2.8, 0.98, 0.06, plain, tex, plain);
   board.position.y = 2.6;
+  g.add(board);
+  return g;
+}
+
+// Brown park sign on a timber post: the section number over a picnic table.
+function parkSection(s) {
+  const g = new THREE.Group(), brown = '#5b3a24';
+  g.add(box(0.14, 2.4, 0.14, new THREE.MeshLambertMaterial({ color: 0x6e5236 }), 0, 1.2, -0.1));
+  const tex = canvasTex(256, 320, (x, w, h) => {
+    x.fillStyle = brown;
+    x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#fff';
+    x.lineWidth = 6;
+    x.strokeRect(8, 8, w - 16, h - 16);
+    x.fillStyle = '#fff';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const [word, num] = (s.name || 'Section').toUpperCase().split(' ');
+    x.font = 'bold 44px system-ui, sans-serif';
+    x.fillText(word, w / 2, 52);
+    x.font = 'bold 120px system-ui, sans-serif';
+    x.fillText(num || '', w / 2, 140);
+    // Picnic table pictogram.
+    x.fillRect(58, 222, 140, 12);
+    x.fillRect(40, 252, 176, 9);
+    x.lineWidth = 9;
+    x.beginPath();
+    x.moveTo(84, 234); x.lineTo(62, 290);
+    x.moveTo(172, 234); x.lineTo(194, 290);
+    x.stroke();
+  });
+  const plain = new THREE.MeshLambertMaterial({ color: brown });
+  const board = faced(0.8, 1.0, 0.05, plain, tex, plain);
+  board.position.y = 1.85;
+  g.add(board);
+  return g;
+}
+
+const FIRE_LEVELS = [['MODERATE', '#3fa535'], ['HIGH', '#f6d000'], ['EXTREME', '#ef7d00'], ['CATASTROPHIC', '#c8102e']];
+
+// Fire danger rating dial with the pointer on today's level.
+function fireDanger(s, grey) {
+  const g = new THREE.Group();
+  for (const px of [-1, 1]) g.add(box(0.1, 3.3, 0.1, grey, px, 1.65, -0.08));
+  const at = Math.max(0, FIRE_LEVELS.findIndex(([n]) => n === String(s.level || '').toUpperCase()));
+  const tex = canvasTex(512, 400, (x, w, h) => {
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, w, h);
+    x.fillStyle = '#222';
+    x.fillRect(0, 0, w, 74);
+    x.fillStyle = '#fff';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.font = 'bold 40px system-ui, sans-serif';
+    x.fillText('FIRE DANGER RATING', w / 2, 39);
+    const cx = w / 2, cy = 330, r = 220;
+    FIRE_LEVELS.forEach(([name, colour], i) => {
+      const a0 = Math.PI + i * Math.PI / 4, a1 = a0 + Math.PI / 4;
+      x.fillStyle = colour;
+      x.beginPath();
+      x.moveTo(cx, cy);
+      x.arc(cx, cy, r, a0, a1);
+      x.closePath();
+      x.fill();
+      x.save();
+      x.translate(cx, cy);
+      x.rotate((a0 + a1) / 2 + Math.PI / 2);
+      x.fillStyle = i === 3 ? '#fff' : '#111';
+      x.font = `bold ${i === 3 ? 19 : 24}px system-ui, sans-serif`;
+      x.fillText(name, 0, -r * 0.72);
+      x.restore();
+    });
+    x.fillStyle = '#fff';
+    x.beginPath();
+    x.arc(cx, cy, 70, Math.PI, 0);
+    x.fill();
+    const a = Math.PI + (at + 0.5) * Math.PI / 4;
+    x.strokeStyle = '#111';
+    x.lineWidth = 12;
+    x.beginPath();
+    x.moveTo(cx, cy);
+    x.lineTo(cx + Math.cos(a) * r * 0.95, cy + Math.sin(a) * r * 0.95);
+    x.stroke();
+    x.fillStyle = '#111';
+    x.beginPath();
+    x.arc(cx, cy, 20, 0, Math.PI * 2);
+    x.fill();
+    x.font = 'bold 30px system-ui, sans-serif';
+    x.fillText('TODAY', cx, cy + 46);
+  });
+  const plain = new THREE.MeshLambertMaterial({ color: 0xf4f4f0 });
+  const board = faced(2.4, 1.875, 0.06, plain, tex, plain);
+  board.position.y = 2.45;
   g.add(board);
   return g;
 }

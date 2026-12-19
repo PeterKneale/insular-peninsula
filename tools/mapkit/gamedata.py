@@ -197,6 +197,11 @@ def export(area: Area) -> Path:
             solid[y, x] = 3
     fences = _fences(area, c0, r0, signs, surf, solid, ids, M)
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
+    for sg in _park_road_signs(area, c0, r0, props, surf, M):
+        signs.append(sg)
+        x, y = int(sg["x"]), int(sg["z"])
+        if 0 <= x < W and 0 <= y < H and solid[y, x] == 0:
+            solid[y, x] = 3
     scene = {
         "format": "mapkit-gamedata", "version": 1, "name": area.name,
         "width": W, "depth": H, "cell_m": 1.0, "texture_px_per_m": TEX_PX_PER_M,
@@ -272,6 +277,70 @@ def _lake_levels(world: Path, elev, r0: int, r1: int, c0: int, c1: int) -> list:
         level = float(np.median(elev[mask]))
         elev[mask] = level
         out.append((mask, level))
+    return out
+
+
+def _park_road_signs(area: Area, c0: int, r0: int, props: list[dict], surf, M) -> list[dict]:
+    """A fire danger sign at the gate of each `[[park_road]]` and numbered section signs where its picnic spots start."""
+    path = ROOT / "landmarks.toml"
+    cfgs = tomllib.loads(path.read_text()).get("park_road", []) if path.exists() else []
+    if not cfgs:
+        return []
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
+    H, W = surf.shape
+    out = []
+    for cfg in cfgs:
+        way = ways.get(cfg["osm_way"])
+        if not way:
+            continue
+        line = [(x - c0, y - r0) for x, y in (area.to_grid(nodes[n]["lat"], nodes[n]["lon"]) for n in way["nodes"] if n in nodes)]
+        segs, acc = [], 0.0
+        for (ax, ay), (bx, by) in zip(line, line[1:]):
+            L = math.hypot(bx - ax, by - ay) or 1e-6
+            segs.append((ax, ay, (bx - ax) / L, (by - ay) / L, L, acc))
+            acc += L
+
+        def at(s):
+            for ax, ay, tx, ty, L, a0 in segs:
+                if s <= a0 + L or (ax, ay, tx, ty, L, a0) == segs[-1]:
+                    return ax + tx * (s - a0), ay + ty * (s - a0), tx, ty
+
+        def project(x, y):
+            best = None
+            for ax, ay, tx, ty, L, a0 in segs:
+                t = max(0.0, min(L, (x - ax) * tx + (y - ay) * ty))
+                px, py = ax + tx * t, ay + ty * t
+                d = math.hypot(x - px, y - py)
+                side = 1 if (x - px) * ty - (y - py) * tx > 0 else -1
+                if best is None or d < best[0]:
+                    best = (d, a0 + t, side)
+            return best
+
+        def place(s, side, kind, **extra):
+            x, y, tx, ty = at(s)
+            # Left of travel is (ty, -tx); step out until the post is off the road.
+            for off in np.arange(cfg.get("edge", 4.0), 12, 0.5):
+                px, py = x + side * ty * off, y - side * tx * off
+                if 0 <= px < W and 0 <= py < H and surf[int(py), int(px)] != M["asphalt"]:
+                    break
+            out.append(dict(kind=kind, x=round(px, 2), z=round(py, 2), facing=_heading(-tx, -ty), **extra))
+
+        if cfg.get("fire_danger"):
+            place(8, -1, "fire_danger", level=cfg.get("fire_level", "high"))
+        if cfg.get("sections"):
+            spots = sorted(p for p in (project(q["x"], q["z"]) for q in props) if p[0] < cfg.get("within", 60))
+            spots.sort(key=lambda p: p[1])
+            groups = []
+            for d, s, side in spots:
+                if groups and s - groups[-1][-1][0] < cfg.get("gap", 70):
+                    groups[-1].append((s, side))
+                else:
+                    groups.append([(s, side)])
+            for i, g in enumerate(groups):
+                sides = [sd for _, sd in g]
+                place(max(g[0][0] - 10, 4), 1 if sides.count(1) >= sides.count(-1) else -1, "park_section", name=f"Section {i + 1}")
     return out
 
 

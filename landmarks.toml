@@ -41,3 +41,11 @@ kind = "ski_jump"
 near_osm_way = 23051518
 within = 500
 count = 1
+
+# A park road: a fire danger rating sign at its gate (the start of the way) and Section 1, 2, ... signs
+# where each group of picnic spots along it begins.
+[[park_road]]
+osm_way = 23051518  # Manly Dam, from the King Street gate
+fire_danger = true
+fire_level = "high"
+sections = true

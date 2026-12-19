@@ -1,11 +1,9 @@
 # Street Race todo
 
 ## Doing
-- [ ] Section 1, 2, 3 and so on signs at the Manly Dam picnic areas
+- [ ] A home icon on the minimap
 
 ## Next
-- [ ] A fire danger rating sign at the Manly Dam entrance
-- [ ] A home icon on the minimap
 - [ ] The actual dam wall at Manly Dam
 - [ ] The Manly Dam playground (the orange area by the water) with a fence around it, swings, a slide and more
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
@@ -25,6 +23,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Section 1 to 4 signs along the Manly Dam park road, and a fire danger rating sign (on High) at the King St gate
 - [x] A floating water-ski jump in the middle of Manly Dam, with a ski boat towing a skier over it
 - [x] Ducks on Manly Dam (black ducks and wood ducks that fly off from cars), water dragons that bask on the banks and dive away, and a friendly lake monster that surfaces, looks at you and waves
 - [x] Fixed the bottomless hole (an elevation data gap read as sea) and the lumpy water at Manly Dam: every lake is now level
