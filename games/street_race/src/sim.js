@@ -1,5 +1,5 @@
 // Race rules and car physics; no rendering, so it runs in Node for tests.
-import { CFG, SURFACES, SURFACE_OF } from './config.js';
+import { CFG, carSpec, SURFACES, SURFACE_OF } from './config.js';
 
 // Heading h: 0 faces north (-z), increasing clockwise. Forward is (sin h, -cos h).
 export const fwd = h => [Math.sin(h), -Math.cos(h)];
@@ -96,8 +96,9 @@ export function buildCourse(scene, ground) {
 }
 
 export class Car {
-  constructor(id, x, z, heading) {
+  constructor(id, x, z, heading, type = 'sedan') {
     this.id = id;
+    this.spec = carSpec(type);
     this.place(x, z, heading);
     this.health = 100;
     this.next = 0;
@@ -150,12 +151,13 @@ export class Race {
     }
   }
 
-  reset() {
+  reset(choices) {
     const { start } = this.course;
     const [fx, fz] = fwd(start.heading), [rx, rz] = right(start.heading);
     // Two abreast, a few metres behind the line; player 1 on the left.
+    if (choices) this.choices = choices;
     this.cars = [-1, 1].map((side, id) =>
-      new Car(id, start.x - fx * 8 + rx * side * 2.2, start.z - fz * 8 + rz * side * 2.2, start.heading));
+      new Car(id, start.x - fx * 8 + rx * side * 2.2, start.z - fz * 8 + rz * side * 2.2, start.heading, this.choices?.[id]));
     this.state = 'countdown';
     this.clock = -CFG.countdown;
     this.winner = null;
@@ -222,10 +224,11 @@ export class Race {
       car.boostCharge = 0;
       this.events.push({ type: 'boost', car: car.id });
     }
-    const boost = car.boosting > 0 ? CFG.boostTop : 1;
-    const top = boost * CFG.maxSpeed * surf.max * (CFG.damageSpeedFloor + (1 - CFG.damageSpeedFloor) * car.health / 100);
+    const boost = car.boosting > 0 ? CFG.boostTop : 1, spec = car.spec;
+    const surfMax = surf.max + (1 - surf.max) * spec.offroad;
+    const top = boost * spec.top * surfMax * (CFG.damageSpeedFloor + (1 - CFG.damageSpeedFloor) * car.health / 100);
 
-    if (throttle > 0 && vf < top) vf += CFG.accel * throttle * dt * (1 - 0.5 * Math.max(vf, 0) / top);
+    if (throttle > 0 && vf < top) vf += spec.accel * throttle * dt * (1 - 0.5 * Math.max(vf, 0) / top);
     if (car.boosting > 0 && vf < top && !brake) vf += CFG.boostAccel * dt;
     if (brake > 0) {
       if (vf > 0.5) vf -= CFG.brake * brake * dt;
@@ -235,11 +238,11 @@ export class Race {
     if (vf > top) vf -= (vf - top) * 2 * dt;
     const slope = (g.heightAt(car.x + fx, car.z + fz) - g.heightAt(car.x - fx, car.z - fz)) / 2;
     vf -= 9.8 * slope * CFG.slopeEffect * dt;
-    vs *= Math.exp(-(input.handbrake ? CFG.driftGrip : CFG.grip) * surf.grip * dt);
+    vs *= Math.exp(-(input.handbrake ? CFG.driftGrip : CFG.grip * spec.grip) * surf.grip * dt);
     if (input.handbrake) vf -= vf * 0.6 * dt;
 
     const grip = Math.min(Math.abs(vf) / 5, 1);
-    let turn = steer * CFG.steerRate * grip / (1 + Math.abs(vf) / CFG.steerFalloff) * Math.sign(vf);
+    let turn = steer * CFG.steerRate * spec.steer * grip / (1 + Math.abs(vf) / CFG.steerFalloff) * Math.sign(vf);
     if (input.handbrake) turn *= 1.4;
     car.heading = wrap(car.heading + turn * dt);
     [fx, fz] = fwd(car.heading);
@@ -364,9 +367,10 @@ export class Race {
     }
     const vrel = (a.vx - b.vx) * n[0] + (a.vz - b.vz) * n[1];
     if (vrel >= 0) return;
-    const j = -(1 + CFG.bumpRestitution) * vrel / 2;
-    a.vx += j * n[0]; a.vz += j * n[1];
-    b.vx -= j * n[0]; b.vz -= j * n[1];
+    const ma = a.spec.mass, mb = b.spec.mass;
+    const j = -(1 + CFG.bumpRestitution) * vrel / (1 / ma + 1 / mb);
+    a.vx += j / ma * n[0]; a.vz += j / ma * n[1];
+    b.vx -= j / mb * n[0]; b.vz -= j / mb * n[1];
     const impact = -vrel;
     if (impact <= CFG.bumpThreshold) return;
     const base = (impact - CFG.bumpThreshold) * CFG.bumpDamage;
@@ -374,14 +378,14 @@ export class Race {
       const [fx, fz] = fwd(car.heading);
       return Math.max(0, fx * towardOther[0] + fz * towardOther[1]);
     };
-    this.damage(a, base * (1 - CFG.ramShare * nose(a, [-n[0], -n[1]])), 'bump');
-    this.damage(b, base * (1 - CFG.ramShare * nose(b, n)), 'bump');
+    this.damage(a, base * (2 * mb / (ma + mb)) * (1 - CFG.ramShare * nose(a, [-n[0], -n[1]])), 'bump');
+    this.damage(b, base * (2 * ma / (ma + mb)) * (1 - CFG.ramShare * nose(b, n)), 'bump');
     this.events.push({ type: 'bump', impact });
   }
 
   damage(car, amount, cause) {
     if (car.wrecked > 0 || amount <= 0) return;
-    car.health = Math.max(0, car.health - amount);
+    car.health = Math.max(0, car.health - amount / car.spec.tough);
     if (car.health === 0) {
       car.wrecked = CFG.wreckTime;
       car.vx = car.vz = 0;

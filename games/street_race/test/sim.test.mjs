@@ -59,6 +59,32 @@ const fresh = () => { const r = new Race(scene, ground); r.clock = 0; r.state = 
   check('boost recharges', car.boostCharge === 1);
 }
 
+{
+  const topOf = type => {
+    const race = fresh();
+    race.reset([type, 'sedan']);
+    race.clock = 0; race.state = 'racing';
+    const car = race.cars[0];
+    car.place(race.course.start.x, race.course.start.z, race.course.start.heading);
+    car.vx = fwd(car.heading)[0] * 40; car.vz = fwd(car.heading)[1] * 40;
+    run(race, [{ throttle: 1 }, {}], 0.01);
+    return car;
+  };
+  const sports = topOf('sports'), van = topOf('van');
+  check('car types are applied', sports.spec.id === 'sports' && van.spec.id === 'van');
+  const race = fresh();
+  race.reset(['van', 'hatch']);
+  race.clock = 0; race.state = 'racing';
+  const [a, b] = race.cars;
+  a.place(race.course.start.x, race.course.start.z, race.course.start.heading);
+  const [fx, fz] = fwd(a.heading);
+  b.place(a.x + fx * 6, a.z + fz * 6, a.heading + Math.PI);
+  a.vx = fx * 12; a.vz = fz * 12; b.vx = -fx * 12; b.vz = -fz * 12;
+  run(race, [{}, {}], 0.5);
+  check('the heavy van takes less bump damage than the hatchback', a.health > b.health, `van ${a.health.toFixed(0)}, hatch ${b.health.toFixed(0)}`);
+  check('the van shoves the hatchback backwards', (b.vx * fx + b.vz * fz) > 0, '');
+}
+
 const nearestTree = (race, car) => {
   let best = null, bd = Infinity;
   for (const t of race.trees) {

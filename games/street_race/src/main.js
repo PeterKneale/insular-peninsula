@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CFG } from './config.js';
+import { CARS, CFG } from './config.js';
 import { Controls } from './input.js';
 import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles } from './scene3d.js';
 import { Ground, Race, fwd } from './sim.js';
@@ -180,6 +180,10 @@ loading.remove();
 watchWorld();
 
 let paused = false;
+let selecting = true;
+const picks = [1, 1];
+const ready = [false, false];
+const selPrev = [0, 0];
 let last = performance.now();
 let acc = 0;
 let lastBeep = null;
@@ -192,7 +196,7 @@ function frame(now) {
   const inputs = controls.poll();
   handleMeta(inputs);
 
-  if (!paused) {
+  if (!paused && !selecting) {
     acc += dt;
     const step = 1 / CFG.physicsHz;
     let first = true;
@@ -204,9 +208,10 @@ function frame(now) {
     }
   }
   inputs.forEach((s, i) => { if (s.horn) sound.horn(i); });
-  countdownBeeps();
+  if (!selecting) countdownBeeps();
 
   race.cars.forEach((car, i) => {
+    models[i].setType(selecting ? CARS[picks[i]].id : car.spec.id);
     models[i].update(car);
     sound.update(i, car.speed, car.wrecked > 0 ? 0 : inputs[i].throttle, car.wrecked <= 0 && !paused);
     if (!paused) emitDamage(car, dt);
@@ -236,15 +241,45 @@ function frame(now) {
 
 function handleMeta(inputs) {
   if (inputs.some(s => s.view)) controls.swapped = !controls.swapped;
-  if (race.state === 'over') {
-    if (inputs.some(s => s.start || s.a)) restart();
+  if (selecting) {
+    handleSelect(inputs);
+  } else if (race.state === 'over') {
+    if (inputs.some(s => s.start || s.a)) backToSelect();
   } else if (inputs.some(s => s.start)) {
     paused = !paused;
   }
 }
 
+function handleSelect(inputs) {
+  inputs.forEach((s, i) => {
+    const dir = s.steer > 0.6 ? 1 : s.steer < -0.6 ? -1 : 0;
+    if (!ready[i] && dir && dir !== selPrev[i]) {
+      picks[i] = (picks[i] + dir + CARS.length) % CARS.length;
+      models[i].setType(CARS[picks[i]].id);
+      sound.tone(i, 330 + picks[i] * 60, 0.06, 'square', 0.06);
+    }
+    selPrev[i] = dir;
+    if ((s.a || s.start) && !ready[i]) {
+      ready[i] = true;
+      sound.checkpoint(i);
+    } else if (s.horn && ready[i]) {
+      ready[i] = false;
+    }
+  });
+  if (ready.every(Boolean)) {
+    selecting = false;
+    restart();
+  }
+}
+
+function backToSelect() {
+  selecting = true;
+  ready.fill(false);
+  restart();
+}
+
 function restart() {
-  race.reset();
+  race.reset(picks.map(p => CARS[p].id));
   treeView?.reset();
   fallDirs.clear();
   renderer.shadowMap.needsUpdate = true;
@@ -323,6 +358,19 @@ function render(dt) {
   renderer.setScissorTest(true);
   race.cars.forEach((car, i) => {
     const cam = cameras[i], [fx, fz] = fwd(car.heading);
+    if (selecting) {
+      const a = performance.now() * 0.0004 + i * Math.PI;
+      cam.position.set(car.x + Math.sin(a) * 7, car.y + 2.4, car.z + Math.cos(a) * 7);
+      cam.lookAt(car.x, car.y + 0.9, car.z);
+      cam.fov = 55;
+      cam.aspect = (w / 2) / h;
+      cam.updateProjectionMatrix();
+      renderer.setViewport(i * w / 2, 0, w / 2, h);
+      renderer.setScissor(i * w / 2, 0, w / 2, h);
+      renderer.render(scene3, cam);
+      snap[i] = true;
+      return;
+    }
     const behind = car.wrecked > 0 ? 14 : 9 + car.speed * 0.08;
     const want = new THREE.Vector3(car.x - fx * behind, car.y + 3.6 + car.speed * 0.03, car.z - fz * behind);
     want.y = Math.max(want.y, ground.heightAt(want.x, want.z) + 1.8);
@@ -349,12 +397,13 @@ function makeHud(i) {
     <div class="place"></div>
     <div class="arrow"></div><div class="dist"></div>
     <div class="flash"></div>
+    <div class="select"></div>
     <div class="stats"><div class="speed"></div><div class="bar"><div></div></div><div class="boost"><div></div><span>BOOST</span></div><div class="cp"></div><div class="time"></div></div>
     <canvas class="mini" width="220" height="200"></canvas>`;
   document.body.appendChild(el);
   const q = s => el.querySelector(s);
   return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'),
-    speed: q('.speed'), bar: q('.bar div'), boost: q('.boost div'), boostBox: q('.boost'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
+    speed: q('.speed'), select: q('.select'), bar: q('.bar div'), boost: q('.boost div'), boostBox: q('.boost'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
 }
 
 function flash(i, text, colour) {
@@ -365,6 +414,20 @@ function flash(i, text, colour) {
   flashUntil[i] = performance.now() + 1100;
 }
 
+const STATS = [['Speed', c => c.top], ['Acceleration', c => c.accel], ['Handling', c => c.grip * c.steer], ['Toughness', c => c.tough]];
+
+function selectPanel(i) {
+  const c = CARS[picks[i]];
+  const bars = STATS.map(([label, f]) => {
+    const vals = CARS.map(f), lo = Math.min(...vals), hi = Math.max(...vals);
+    const pct = 20 + 80 * (f(c) - lo) / (hi - lo || 1);
+    return `<div class="stat"><span>${label}</span><div><div style="width:${pct.toFixed(0)}%"></div></div></div>`;
+  }).join('');
+  const dots = CARS.map((_, k) => `<i class="${k === picks[i] ? 'on' : ''}"></i>`).join('');
+  return `<div class="carname">◀ ${c.name} ▶</div><div class="dots">${dots}</div><div class="blurb">${c.blurb}</div>${bars}
+    <div class="ready ${ready[i] ? 'yes' : ''}">${ready[i] ? 'READY! (B to change)' : 'Steer to choose · A to lock in'}</div>`;
+}
+
 function fmt(t) {
   t = Math.max(0, t);
   return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -373,6 +436,11 @@ function fmt(t) {
 function updateHud(i, car, input) {
   const hud = huds[i], cps = race.course.checkpoints;
   hud.who.textContent = input.name ? input.name : 'Keyboard: ' + (i === 0 ? 'WASD, Space, E boost, R' : 'arrows, full stop, right Shift boost, comma');
+  hud.el.classList.toggle('selecting', selecting);
+  if (selecting) {
+    const html = selectPanel(i);
+    if (hud.selHtml !== html) hud.select.innerHTML = hud.selHtml = html;
+  }
   const street = streets(car.x, car.z);
   if (street) hud.lastStreet = street;
   hud.street.textContent = hud.lastStreet || '';
@@ -446,7 +514,9 @@ function countdownBeeps() {
 
 function updateCentre(inputs) {
   let html = '';
-  if (race.state === 'countdown') {
+  if (selecting) {
+    html = '<span style="font-size:52px">Choose your car</span>';
+  } else if (race.state === 'countdown') {
     const n = Math.ceil(race.countdown);
     html = n > 0 ? `${n}<small>Race the route back to the start line. Bump your rival, mind the houses.</small>` : '';
   } else if (race.clock < 1 && race.state === 'racing') {
