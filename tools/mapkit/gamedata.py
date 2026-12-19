@@ -151,7 +151,7 @@ def export(area: Area) -> Path:
         "axes": "x = east, z = south (metres from the north-west corner); height.bin is metres above base_m",
         "base_m": round(base_m, 2), "offset_in_world": [c0, r0],
         "materials": names, "buildings": buildings, "trees": trees,
-        "drive_path": path, "roads": roads, "signs": signs,
+        "drive_path": path, "roads": roads, "signs": signs, "critters": _critters(area, c0, r0),
         "files": {"height": "height.bin (float32)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post)", "ground": "ground.jpg"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -267,4 +267,26 @@ def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> lis
                 to = math.atan2(sg["target_x"] - c0 - x, -(sg["target_y"] - r0 - z))
                 item["arrow"] = round((to - facing - math.pi + math.pi) % (2 * math.pi) - math.pi, 3)
             out.append(item)
+    return out
+
+
+def _critters(area: Area, c0: int, r0: int) -> list[dict]:
+    path = ROOT / "landmarks.toml"
+    groups = tomllib.loads(path.read_text()).get("critters", []) if path.exists() else []
+    if not groups:
+        return []
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
+    out = []
+    for g in groups:
+        way = ways.get(g["area_osm_way"])
+        if not way:
+            continue
+        ring = []
+        for n in way["nodes"]:
+            if n in nodes:
+                x, y = area.to_grid(nodes[n]["lat"], nodes[n]["lon"])
+                ring.append([round(x - c0, 2), round(y - r0, 2)])
+        out.append({"kind": g["kind"], "count": g.get("count", 4), "ring": ring, "name": way.get("tags", {}).get("name")})
     return out

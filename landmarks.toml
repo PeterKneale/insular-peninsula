@@ -1,3 +1,8 @@
 # Hand-placed real-world features the map sources lack. x, y are world grid metres (x east, y south).
 # facing_deg: compass heading the sign face points to (default: toward the nearest road).
 
+# Wildlife that roams inside an OSM area.
+[[critters]]
+kind = "bush_turkey"
+area_osm_way = 605419690  # King Reserve South
+count = 6

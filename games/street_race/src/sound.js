@@ -86,6 +86,11 @@ export class Sound {
     this.tone(i, 110, 0.6, 'sawtooth', 0.08);
   }
 
+  squawk(i) {
+    this.tone(i, 640, 0.07, 'square', 0.05);
+    setTimeout(() => this.tone(i, 520, 0.09, 'square', 0.05), 90);
+  }
+
   horn(i) {
     this.tone(i, 392, 0.4, 'square', 0.12);
     this.tone(i, 494, 0.4, 'square', 0.1);
