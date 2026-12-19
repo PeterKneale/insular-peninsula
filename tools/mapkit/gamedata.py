@@ -197,6 +197,7 @@ def export(area: Area) -> Path:
             solid[y, x] = 3
     fences = _fences(area, c0, r0, signs, surf, solid, ids, M)
     playgrounds = _playgrounds(area, c0, r0, surf, solid, M)
+    dam_walls = _dam_walls(area, c0, r0, height, surf, solid, M)
     fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
     for sg in _park_road_signs(area, c0, r0, props, surf, M):
@@ -215,7 +216,7 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -279,6 +280,30 @@ def _lake_levels(world: Path, elev, r0: int, r1: int, c0: int, c1: int) -> list:
         level = float(np.median(elev[mask]))
         elev[mask] = level
         out.append((mask, level))
+    return out
+
+
+def _dam_walls(area: Area, c0: int, r0: int, height, surf, solid, M) -> list[dict]:
+    """OSM dam walls drawn as areas: a crest just above the water beside them, solid like a building."""
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    H, W = surf.shape
+    out = []
+    for e in els:
+        if e["type"] != "way" or e.get("tags", {}).get("waterway") != "dam" or e["nodes"][0] != e["nodes"][-1]:
+            continue
+        ring = [(lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(nodes[n]["lat"], nodes[n]["lon"])) for n in e["nodes"] if n in nodes]
+        if len(ring) < 4 or not any(0 <= x < W and 0 <= y < H for x, y in ring):
+            continue
+        img = Image.new("1", (W, H), 0)
+        ImageDraw.Draw(img).polygon(ring, fill=1)
+        inside = np.asarray(img)
+        near = _near(inside, 12) & (surf == M["water"])
+        lo = float(height[inside].min()) if inside.any() else 0.0
+        level = float(np.median(height[near])) if near.any() else float(height[inside].max())
+        solid[inside & (solid == 0)] = 1
+        out.append({"name": e["tags"].get("name"), "ring": [[round(x, 2), round(y, 2)] for x, y in ring[:-1]],
+                    "crest": round(level + 1.5, 2), "base": round(lo - 2, 2)})
     return out
 
 

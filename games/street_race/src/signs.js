@@ -21,6 +21,7 @@ export function buildSigns(scene3, data, ground) {
     group.add(g);
   }
   for (const f of data.fences || []) group.add(fence(f, ground));
+  for (const d of data.dam_walls || []) group.add(damWall(d, grey));
   for (const p of data.props || []) {
     const g = p.kind === 'bbq' ? parkBbq(smoke) : p.kind === 'picnic_table' ? picnicTable() : p.kind === 'shelter' ? shelter() : null;
     if (!g) continue;
@@ -231,6 +232,29 @@ function placeSign(s, grey) {
   const board = faced(2.8, 0.98, 0.06, plain, tex, plain);
   board.position.y = 2.6;
   g.add(board);
+  return g;
+}
+
+// Concrete dam wall from its outline, up to a crest with railings along the long sides.
+function damWall(d, grey) {
+  const g = new THREE.Group();
+  const shape = new THREE.Shape(d.ring.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: d.crest - d.base, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, d.base, 0);
+  const wall = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xb9b5ab }));
+  wall.castShadow = wall.receiveShadow = true;
+  g.add(wall);
+  const ring = d.ring, n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i], [x1, z1] = ring[(i + 1) % n], L = Math.hypot(x1 - x0, z1 - z0);
+    if (L < 6) continue;
+    const ux = (x1 - x0) / L, uz = (z1 - z0) / L;
+    for (let k = 0; k <= L; k += 2.5) g.add(box(0.06, 1.1, 0.06, grey, x0 + ux * k, d.crest + 0.55, z0 + uz * k));
+    const rail = box(0.05, 0.05, L, grey, (x0 + x1) / 2, d.crest + 1.08, (z0 + z1) / 2);
+    rail.rotation.y = Math.atan2(ux, uz);
+    g.add(rail);
+  }
   return g;
 }
 
