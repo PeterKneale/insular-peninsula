@@ -161,6 +161,147 @@ function monsterModel() {
   return { g, neck, head, eyes, flipper };
 }
 
+// Floating water-ski ramp: rises toward local +z.
+function rampModel() {
+  const g = new THREE.Group(), L = 6, H = 1.8, W = 4;
+  const deck = part(new THREE.BoxGeometry(W, 0.12, Math.hypot(L, H)), lambert(0xf2f2ee), 0, H / 2, 0);
+  deck.rotation.x = -Math.atan2(H, L);
+  const stripe = part(new THREE.BoxGeometry(W * 0.15, 0.13, Math.hypot(L, H)), lambert(0x1f4fa8), 0, H / 2 + 0.01, 0);
+  stripe.rotation.x = deck.rotation.x;
+  const back = part(new THREE.BoxGeometry(W, H, 0.15), lambert(0x1f4fa8), 0, H / 2, L / 2);
+  g.add(deck, stripe, back);
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Shape([new THREE.Vector2(-L / 2, 0), new THREE.Vector2(L / 2, 0), new THREE.Vector2(L / 2, H)]);
+    const tri = new THREE.Mesh(new THREE.ShapeGeometry(side), new THREE.MeshLambertMaterial({ color: 0x1f4fa8, side: THREE.DoubleSide }));
+    tri.rotation.y = -Math.PI / 2;
+    tri.position.x = sx * W / 2;
+    g.add(tri);
+    for (const z of [-L / 2 + 0.6, 0, L / 2 - 0.6]) g.add(part(new THREE.CylinderGeometry(0.35, 0.35, 0.9, 10).rotateZ(Math.PI / 2), lambert(0xf28a1a), sx * (W / 2 - 0.45), 0.05, z));
+  }
+  return g;
+}
+
+function boatModel() {
+  const g = new THREE.Group();
+  const white = lambert(0xf4f4f0), red = lambert(0xc8202a);
+  g.add(part(new THREE.BoxGeometry(2.1, 0.7, 3.8), white, 0, 0.25, 0.5));
+  const bow = part(new THREE.ConeGeometry(1.05, 1.8, 4).rotateX(-Math.PI / 2).rotateZ(Math.PI / 4), white, 0, 0.25, -2.25);
+  bow.scale.set(1, 0.48, 1);
+  g.add(bow, part(new THREE.BoxGeometry(2.12, 0.18, 3.82), red, 0, 0.12, 0.5));
+  const screen = part(new THREE.BoxGeometry(1.8, 0.45, 0.06), new THREE.MeshLambertMaterial({ color: 0x223344, transparent: true, opacity: 0.6 }), 0, 0.82, -0.4);
+  screen.rotation.x = -0.5;
+  g.add(screen, part(new THREE.CylinderGeometry(0.2, 0.22, 0.6, 8), lambert(0x2a5fae), -0.4, 0.9, 0.3), part(new THREE.SphereGeometry(0.17, 8, 6), lambert(0xd9a57a), -0.4, 1.35, 0.3));
+  g.add(part(new THREE.BoxGeometry(0.12, 0.9, 0.12), lambert(0x999999), 0, 0.9, 1.5));
+  return g;
+}
+
+function skierModel() {
+  const g = new THREE.Group(), skin = lambert(0xd9a57a);
+  for (const sx of [-0.14, 0.14]) {
+    g.add(part(new THREE.BoxGeometry(0.12, 0.03, 1.7), lambert(0xf2c21b), sx, 0.02, 0));
+    g.add(part(new THREE.CylinderGeometry(0.07, 0.07, 0.8, 6), lambert(0x1c2a44), sx, 0.42, 0.05));
+  }
+  const body = new THREE.Group();
+  body.position.y = 0.8;
+  body.rotation.x = 0.35;
+  body.add(part(new THREE.CylinderGeometry(0.17, 0.15, 0.6, 8), lambert(0xe8402a), 0, 0.3, 0));
+  body.add(part(new THREE.SphereGeometry(0.13, 8, 6), skin, 0, 0.72, 0));
+  for (const sx of [-0.15, 0.15]) body.add(part(new THREE.CylinderGeometry(0.04, 0.04, 0.55, 5).rotateX(Math.PI / 2 - 0.3), skin, sx, 0.45, -0.25));
+  g.add(body);
+  return g;
+}
+
+// A ski boat on a loop around the ramp, towing a skier who goes over it.
+class SkiShow {
+  constructor(root, ground, [x, z]) {
+    this.ground = ground;
+    this.t = 0;
+    this.layout(x, z);
+    this.ramp = rampModel();
+    this.boat = boatModel();
+    this.skier = skierModel();
+    this.rope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffffff }));
+    this.rope.frustumCulled = false;
+    root.add(this.ramp, this.boat, this.skier, this.rope);
+    const [rx, rz] = this.local(0, this.rampV);
+    this.ramp.position.set(rx, ground.heightAt(rx, rz) - 0.15, rz);
+    this.ramp.rotation.y = -this.angle;
+    this.boatGap = 7;
+  }
+
+  // Picks the biggest loop that fits on open water, turned whichever way works.
+  layout(x, z) {
+    for (const [R, Ls] of [[34, 170], [28, 130], [22, 100], [16, 70]]) {
+      for (let k = 0; k < 16; k++) {
+        Object.assign(this, { cx: x, cz: z, angle: k * Math.PI / 8, R, Ls, rampV: Ls * 0.1 });
+        let ok = true;
+        for (let s = 0; s < this.length && ok; s += 4) {
+          for (const off of [-9, 0, 9 + 7]) {
+            const [px, pz] = this.at(s, off);
+            if (!this.ground.isWater(px, pz)) { ok = false; break; }
+          }
+        }
+        if (ok) return;
+      }
+    }
+  }
+
+  get length() {
+    return 2 * this.Ls + 2 * Math.PI * this.R;
+  }
+
+  // World point from loop coordinates: u across, v along the ramp's run.
+  local(u, v) {
+    const c = Math.cos(this.angle), s = Math.sin(this.angle);
+    return [this.cx + u * c - v * s, this.cz + u * s + v * c];
+  }
+
+  // Point `out` metres outside the loop at distance s, plus the travel heading.
+  at(s, out = 0) {
+    const { R, Ls } = this, L = this.length;
+    s = ((s % L) + L) % L;
+    let u, v, du, dv;
+    if (s < Ls) { u = -out; v = -Ls / 2 + s; du = 0; dv = 1; }
+    else if (s < Ls + Math.PI * R) {
+      const a = (s - Ls) / R;
+      u = R - (R + out) * Math.cos(a); v = Ls / 2 + (R + out) * Math.sin(a); du = Math.sin(a); dv = Math.cos(a);
+    } else if (s < 2 * Ls + Math.PI * R) { u = 2 * R + out; v = Ls / 2 - (s - Ls - Math.PI * R); du = 0; dv = -1; }
+    else {
+      const a = (s - 2 * Ls - Math.PI * R) / R;
+      u = R + (R + out) * Math.cos(a); v = -Ls / 2 - (R + out) * Math.sin(a); du = -Math.sin(a); dv = -Math.cos(a);
+    }
+    const [x, z] = this.local(u, v), c = Math.cos(this.angle), sn = Math.sin(this.angle);
+    const wx = du * c - dv * sn, wz = du * sn + dv * c;
+    return [x, z, Math.atan2(wx, -wz)];
+  }
+
+  update(dt) {
+    const SPEED = 14, ROPE = 18, RAMP = 6, LIFT = 1.8;
+    this.t += dt;
+    const sb = this.t * SPEED, ss = sb - ROPE;
+    const [bx, bz, bh] = this.at(sb, this.boatGap), [kx, kz, kh] = this.at(ss);
+    const water = this.ground.heightAt(this.cx, this.cz);
+    this.boat.position.set(bx, water + Math.sin(this.t * 3) * 0.05, bz);
+    this.boat.rotation.set(0.06, -bh, 0, 'YXZ');
+    // Height over the water: up the ramp, then a short flight.
+    const v = ((ss % this.length) + this.length) % this.length - this.Ls / 2 - this.rampV;
+    let y = 0, pitch = 0;
+    if (v > -RAMP && v <= 0 && ((ss % this.length) + this.length) % this.length < this.Ls) { y = (v + RAMP) / RAMP * LIFT; pitch = 0.29; }
+    else if (v > 0 && v < 40 && ((ss % this.length) + this.length) % this.length < this.Ls) {
+      const tt = v / SPEED;
+      y = Math.max(0, LIFT + SPEED * Math.sin(0.3) * tt - 4.9 * tt * tt);
+      pitch = y > 0 ? 0.3 - tt * 0.5 : 0;
+    }
+    this.skier.position.set(kx, water + y, kz);
+    this.skier.rotation.set(pitch, -kh, 0, 'YXZ');
+    const [hx, hz] = [Math.sin(bh), -Math.cos(bh)];
+    const p = this.rope.geometry.attributes.position;
+    p.setXYZ(0, bx - hx * 1.5, water + 1.3, bz - hz * 1.5);
+    p.setXYZ(1, kx + Math.sin(kh) * 0.3, water + y + 1.2, kz - Math.cos(kh) * 0.3);
+    p.needsUpdate = true;
+  }
+}
+
 const waterAt = (ground, x, z) => ground.isWater(x, z);
 
 // Nearest water within a few metres, as a unit direction, or null.
@@ -208,6 +349,8 @@ export class Critters {
         const m = dragonModel(i % 2 === 0);
         root.add(m.g);
         this.dragons.push({ ...m, spots: group.spots, x, z, heading: Math.random() * 6.28, t: Math.random() * 10, mode: 'bask', timer: 0, kind: 'dragon' });
+      } else if (group.kind === 'ski_jump' && !this.ski) {
+        this.ski = new SkiShow(root, this.ground, group.spots[0]);
       } else if (group.kind === 'lake_monster' && !this.monster) {
         const m = monsterModel();
         root.add(m.g);
@@ -230,6 +373,7 @@ export class Critters {
     for (const d of this.ducks) this.duck(d, dt, scare(d, 16), startled);
     for (const d of this.dragons) this.dragon(d, dt, scare(d, 14), startled);
     if (this.monster) this.lakeMonster(this.monster, dt, cars);
+    this.ski?.update(dt);
     for (const b of this.birds) {
       b.t += dt;
       let near = null, nd = Infinity;
@@ -352,7 +496,8 @@ export class Critters {
     m.timer -= dt;
     const RISE = 3, UP = 16;
     if (m.mode === 'hidden' && m.timer <= 0) {
-      [m.x, m.z] = pick(m.spots);
+      const ski = this.ski, clear = m.spots.filter(([x, z]) => !ski || Math.hypot(x - ski.cx, z - ski.cz) > ski.Ls);
+      [m.x, m.z] = pick(clear.length ? clear : m.spots);
       m.mode = 'rise';
       m.timer = RISE;
       const seen = cars.map((c, i) => Math.hypot(c.x - m.x, c.z - m.z) < 260 ? i : -1).filter(i => i >= 0);

@@ -35,3 +35,9 @@ kind = "lake_monster"
 near_osm_way = 23051518
 within = 350
 count = 1
+
+[[critters]]
+kind = "ski_jump"
+near_osm_way = 23051518
+within = 500
+count = 1

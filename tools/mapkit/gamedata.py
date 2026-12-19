@@ -295,11 +295,21 @@ def _wildlife_spots(kind: str, line, within: float, surf, solid, M, most: int = 
     for x, y in _densify(line, 1.0):
         if x0 <= x < x1 and y0 <= y < y1:
             road[int(y) - y0, int(x) - x0] = True
+    near_road = _near(road, int(within))
+    if kind == "ski_jump":
+        for r in (150, 120, 100, 80, 60, 40):
+            open_water = water & ~_near(land, r) & near_road
+            if open_water.any():
+                cy, cx = np.argwhere(open_water).mean(0)
+                cand = np.argwhere(open_water)
+                r_, c_ = cand[np.argmin((cand[:, 0] - cy) ** 2 + (cand[:, 1] - cx) ** 2)]
+                return [[int(c_) + x0 + 0.5, int(r_) + y0 + 0.5]]
+        return []
     ok = {
         "duck": lambda: water & _near(land, 25) & ~_near(land, 4),
         "water_dragon": lambda: land & _near(water, 2) & (solid[y0:y1, x0:x1] == 0) & (surf[y0:y1, x0:x1] != M["asphalt"]),
         "lake_monster": lambda: water & ~_near(land, 45),
-    }[kind]() & _near(road, int(within))
+    }[kind]() & near_road
     cand = np.argwhere(ok)
     if len(cand) > most:
         cand = cand[np.random.default_rng(7).choice(len(cand), most, replace=False)]
