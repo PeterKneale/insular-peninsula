@@ -19,6 +19,27 @@ export class Sound {
     addEventListener('pointerdown', resume);
   }
 
+  // Looping filtered noise whose level follows how hard each car is sliding.
+  skid(i, level) {
+    if (!this.skids) {
+      const c = this.ctx, buf = c.createBuffer(1, c.sampleRate, c.sampleRate), d = buf.getChannelData(0);
+      for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1;
+      this.skids = this.pans.map(pan => {
+        const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = buf;
+        src.loop = true;
+        f.type = 'bandpass';
+        f.frequency.value = 1500;
+        f.Q.value = 3;
+        g.gain.value = 0;
+        src.connect(f).connect(g).connect(pan);
+        src.start();
+        return g;
+      });
+    }
+    this.skids[i].gain.setTargetAtTime(level * 0.35, this.ctx.currentTime, 0.05);
+  }
+
   get blocked() {
     return this.ctx.state !== 'running';
   }

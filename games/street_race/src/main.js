@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CARS, CFG } from './config.js';
 import { Controls } from './input.js';
-import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles } from './scene3d.js';
+import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks } from './scene3d.js';
 import { Ground, Race, fwd } from './sim.js';
 import { Sound } from './sound.js';
 
@@ -50,6 +50,7 @@ const fallDirs = new Map();
 await buildVisuals('');
 const models = PLAYER_COLOURS.map(c => new CarModel(scene3, c));
 const particles = new Particles(scene3);
+const skids = new SkidMarks(scene3);
 const cameras = PLAYER_LAYERS.map(layer => {
   const cam = new THREE.PerspectiveCamera(68, 1, 0.3, 900);
   cam.layers.enable(layer);
@@ -215,6 +216,8 @@ function frame(now) {
     models[i].update(car);
     sound.update(i, car.speed, car.wrecked > 0 ? 0 : inputs[i].throttle, car.wrecked <= 0 && !paused);
     if (!paused) emitDamage(car, dt);
+    if (!paused && !selecting) skidMarks(car, inputs[i]);
+    else sound.skid(i, 0);
     if (!paused && car.boosting > 0) {
       const [fx, fz] = fwd(car.heading), [rx, rz] = [-fz, fx];
       for (const side of [-0.5, 0.5]) particles.emit(car.x - fx * 2.3 + rx * side, car.y + 0.45, car.z - fz * 2.3 + rz * side, 'fire');
@@ -280,6 +283,7 @@ function backToSelect() {
 
 function restart() {
   race.reset(picks.map(p => CARS[p].id));
+  skids.clear();
   treeView?.reset();
   fallDirs.clear();
   renderer.shadowMap.needsUpdate = true;
@@ -331,6 +335,21 @@ function handleEvents(events) {
     } else if (e.type === 'respawn') {
       snap[e.car] = true;
     }
+  }
+}
+
+function skidMarks(car, input) {
+  const [fx, fz] = fwd(car.heading), rx = -fz, rz = fx;
+  const side = Math.abs(car.vx * rx + car.vz * rz);
+  const braking = input.brake > 0.5 && car.speed > 8 && (car.vx * fx + car.vz * fz) > 0;
+  const sliding = car.wrecked <= 0 && car.speed > 4 && (side > 2.5 || braking || (input.handbrake && car.speed > 6));
+  const onRoad = ground.isRoad(car.x, car.z);
+  const level = sliding ? Math.min(1, Math.max(side / 8, braking ? 0.6 : 0, input.handbrake ? 0.7 : 0)) : 0;
+  sound.skid(car.id, onRoad ? level : level * 0.3);
+  for (const s of [-0.8, 0.8]) {
+    const x = car.x - fx * 1.4 + rx * s, z = car.z - fz * 1.4 + rz * s;
+    if (sliding && onRoad) skids.mark(`${car.id}${s}`, x, z, (px, pz) => ground.heightAt(px, pz));
+    else skids.mark(`${car.id}${s}`, null);
   }
 }
 

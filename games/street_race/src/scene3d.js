@@ -398,6 +398,50 @@ export class CarModel {
   }
 }
 
+// Ring buffer of dark tyre-mark quads laid on the ground.
+export class SkidMarks {
+  constructor(scene3, max = 6000) {
+    this.max = max;
+    this.pos = new Float32Array(max * 6 * 3);
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    this.geo.setDrawRange(0, 0);
+    const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({
+      color: 0x111111, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3,
+    }));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 1;
+    scene3.add(mesh);
+    this.next = 0;
+    this.count = 0;
+    this.last = new Map();
+  }
+
+  // Extends wheel track `key` to (x, z); a null point breaks the track.
+  mark(key, x, z, heightAt, width = 0.26) {
+    const prev = this.last.get(key);
+    if (x === null) { this.last.delete(key); return; }
+    this.last.set(key, [x, z]);
+    if (!prev) return;
+    const dx = x - prev[0], dz = z - prev[1], len = Math.hypot(dx, dz);
+    if (len < 0.05 || len > 4) return;
+    const nx = -dz / len * width / 2, nz = dx / len * width / 2;
+    const p = (px, pz) => [px, heightAt(px, pz) + 0.04, pz];
+    const a = p(prev[0] - nx, prev[1] - nz), b = p(prev[0] + nx, prev[1] + nz), c = p(x + nx, z + nz), d = p(x - nx, z - nz);
+    this.pos.set([...a, ...b, ...c, ...a, ...c, ...d], this.next * 18);
+    this.next = (this.next + 1) % this.max;
+    this.count = Math.min(this.count + 1, this.max);
+    this.geo.setDrawRange(0, this.count * 6);
+    this.geo.attributes.position.needsUpdate = true;
+  }
+
+  clear() {
+    this.count = this.next = 0;
+    this.last.clear();
+    this.geo.setDrawRange(0, 0);
+  }
+}
+
 /** Soft sprites for smoke, fire and sparks. */
 export class Particles {
   constructor(scene3, max = 400) {
