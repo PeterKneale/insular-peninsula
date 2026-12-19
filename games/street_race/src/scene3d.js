@@ -533,7 +533,7 @@ export class Particles {
     const p = this.pool[this.cursor = (this.cursor + 1) % this.pool.length];
     const look = {
       smoke: [0x555555, 2.2, 0.7, 1.4], fire: [0xff7a1a, 0.9, 1.0, 2.6], spark: [0xffe066, 0.8, 0.45, 4],
-      dust: [0xb8a88a, 1.6, 0.5, 0.8], leaf: [0x4f7a2a, 1.4, 0.9, 0.3],
+      dust: [0xb8a88a, 1.6, 0.5, 0.8], leaf: [0x4f7a2a, 1.4, 0.9, 0.3], bbq: [0xe2e2e2, 2.6, 0.3, 1.6],
     }[kind];
     p.s.material.color.setHex(look[0]);
     p.s.material.blending = kind === 'fire' || kind === 'spark' ? THREE.AdditiveBlending : THREE.NormalBlending;

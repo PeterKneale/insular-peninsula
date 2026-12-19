@@ -46,6 +46,7 @@ let course3d = null;
 let streets = null;
 let treeView = null;
 let critters = null;
+let smokeSources = [];
 let people = null;
 const fallDirs = new Map();
 await buildVisuals('');
@@ -80,7 +81,7 @@ async function buildVisuals(version) {
   const root = new THREE.Group();
   const world = s3.buildWorld(root, data, ground, groundTex);
   const course = s3.buildCourse3d(root, race, ground);
-  sg.buildSigns(root, data, ground);
+  const signs = sg.buildSigns(root, data, ground);
   const wildlife = new cr.Critters(root, data, ground);
   const walkers = new pp.People(root, data, ground);
   if (worldRoot) {
@@ -95,6 +96,7 @@ async function buildVisuals(version) {
   streets = streetIndex(data.roads || []);
   treeView = world?.trees || null;
   critters = wildlife;
+  smokeSources = signs?.smoke || [];
   people = walkers;
   for (const [i, [dx, dz]] of fallDirs) treeView?.fell(i, dx, dz);
   renderer.shadowMap.needsUpdate = true;
@@ -244,6 +246,7 @@ function frame(now) {
   course3d.update(race.cars);
   syncNpcModels();
   if (!paused) for (const n of race.npcs) emitDamage(n, dt);
+  if (!paused) for (const p of smokeSources) if (Math.random() < dt * 5) particles.emit(p.x, p.y, p.z, 'bbq');
   const movers = [...race.cars, ...race.npcs];
   for (const p of people?.update(paused ? 0 : dt, movers) || []) sound.tone(nearestSeat(p.x, p.z), 700, 0.08, 'triangle', 0.05);
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {

@@ -1,7 +1,7 @@
 # Street Race todo
 
 ## Doing
-- [ ] school cafe to the left of the school sign, with a barbecue out front selling bacon and egg rolls
+- [ ] School bus (stops at bus stops) and fire truck (lights and siren) in the traffic
 
 ## Next
 - [ ] Optional third and fourth players (four-way split screen)
@@ -16,6 +16,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] school cafe beside the school sign, with a barbecue selling bacon and egg rolls
 - [x] Hillside buildings no longer sink into the ground at the uphill end
 - [x] Split-screen race on the drive route with damage, checkpoints and finish
 - [x] Street names, street signs, school sign with owl, No Right Turn, Manly Dam sign

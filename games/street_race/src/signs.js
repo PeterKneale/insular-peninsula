@@ -6,8 +6,10 @@ const short = name => name.replace(/\b(\w+)$/, w => ABBREV[w] || w).toUpperCase(
 export function buildSigns(scene3, data, ground) {
   const group = new THREE.Group();
   const grey = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+  const smoke = [];
   for (const s of data.signs || []) {
-    const g = s.kind === 'street_name' ? streetSign(s, grey)
+    const g = s.kind === 'cafe' ? cafe(s, smoke)
+      : s.kind === 'street_name' ? streetSign(s, grey)
       : s.kind === 'school_sign' ? schoolSign(s)
       : s.kind === 'no_right_turn' ? noRightTurn(grey)
       : s.kind === 'place_sign' ? placeSign(s, grey) : null;
@@ -17,6 +19,9 @@ export function buildSigns(scene3, data, ground) {
     group.add(g);
   }
   scene3.add(group);
+  group.updateMatrixWorld(true);
+  // Smoke sources come back in world coordinates.
+  return { smoke: smoke.map(o => o.getWorldPosition(new THREE.Vector3())) };
 }
 
 function canvasTex(w, h, draw) {
@@ -105,7 +110,11 @@ function noRightTurn(grey) {
 }
 
 function owlTexture() {
-  return canvasTex(256, 256, (x) => {
+  return canvasTex(256, 256, x => drawOwl(x));
+}
+
+function drawOwl(x) {
+  {
     x.fillStyle = '#f3e3a6';
     x.beginPath(); x.arc(128, 128, 126, 0, Math.PI * 2); x.fill();
     x.fillStyle = '#7a4a26';
@@ -134,7 +143,7 @@ function owlTexture() {
     }
     x.fillStyle = '#f2a516';
     for (const fx of [110, 146]) { x.beginPath(); x.ellipse(fx, 230, 12, 6, 0, 0, Math.PI * 2); x.fill(); }
-  });
+  }
 }
 
 function schoolSign(s) {
@@ -212,5 +221,111 @@ function placeSign(s, grey) {
   const board = faced(2.8, 0.98, 0.06, plain, tex, plain);
   board.position.y = 2.6;
   g.add(board);
+  return g;
+}
+
+function box(w, h, d, mat, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+// A small cafe facing the road, with outdoor tables and a barbecue out front. Local +z faces the road.
+function cafe(s, smoke) {
+  const g = new THREE.Group(), W = s.width || 7, D = s.depth || 5, Hh = 3.6;
+  const mat = c => new THREE.MeshLambertMaterial({ color: c });
+  const cream = mat(0xefe3c8), trim = mat(0x3d5a40), dark = mat(0x2a2a2a), steel = mat(0x9aa0a6), wood = mat(0x8a6240);
+  const front = canvasTex(512, 260, (x, w, h) => {
+    x.fillStyle = '#efe3c8'; x.fillRect(0, 0, w, h);
+    x.fillStyle = '#3d5a40'; x.fillRect(30, 70, 260, 170); x.fillRect(340, 60, 120, 200);
+    x.fillStyle = '#9fc3d6'; x.fillRect(40, 80, 240, 150); x.fillStyle = '#6f8f9f'; x.fillRect(350, 70, 100, 190);
+    x.fillStyle = '#ffd54a'; x.font = 'bold 26px system-ui'; x.fillText('OPEN', 170, 115);
+    x.fillStyle = '#c9a25c'; x.beginPath(); x.arc(432, 170, 6, 0, Math.PI * 2); x.fill();
+  });
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(W, Hh, D), [cream, cream, cream, cream, new THREE.MeshLambertMaterial({ map: front }), cream]);
+  walls.position.y = Hh / 2;
+  walls.castShadow = walls.receiveShadow = true;
+  g.add(walls, box(W + 0.3, 0.3, D + 0.3, trim, 0, Hh + 0.15, 0));
+
+  const stripes = canvasTex(256, 64, (x, w, h) => {
+    for (let i = 0; i < 16; i++) { x.fillStyle = i % 2 ? '#f4f1e8' : '#2f6b45'; x.fillRect(i * w / 16, 0, w / 16, h); }
+  });
+  const awning = new THREE.Mesh(new THREE.PlaneGeometry(W, 1.9), new THREE.MeshLambertMaterial({ map: stripes, side: THREE.DoubleSide }));
+  awning.position.set(0, 2.65, D / 2 + 0.85);
+  awning.rotation.x = -Math.PI / 2 + 0.32;
+  awning.castShadow = true;
+  g.add(awning);
+
+  const signTex = canvasTex(512, 96, (x, w, h) => {
+    x.fillStyle = '#2f4a35'; x.fillRect(0, 0, w, h);
+    x.save(); x.translate(8, 4); x.scale(0.34, 0.34); drawOwl(x); x.restore();
+    x.fillStyle = '#f4ecd2'; x.font = 'bold 50px Georgia, serif'; x.textBaseline = 'middle';
+    x.fillText((s.name || 'Cafe').toUpperCase(), 110, h / 2 + 3);
+  });
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.86), new THREE.MeshLambertMaterial({ map: signTex }));
+  board.position.set(0, 3.18, D / 2 + 0.02);
+  g.add(board);
+
+  // Outdoor tables with umbrellas.
+  for (const tx of [-2.4, 2.4]) {
+    g.add(box(0.06, 0.72, 0.06, steel, tx, 0.36, D / 2 + 2.4));
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 16), mat(0xf4f4f4));
+    top.position.set(tx, 0.74, D / 2 + 2.4);
+    g.add(top);
+    for (const cx of [-0.7, 0.7]) g.add(box(0.42, 0.45, 0.42, trim, tx + cx, 0.22, D / 2 + 2.4));
+    g.add(box(0.04, 2.3, 0.04, steel, tx, 1.15, D / 2 + 2.4));
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.5, 8, 1, true), new THREE.MeshLambertMaterial({ color: 0x2f6b45, side: THREE.DoubleSide }));
+    shade.position.set(tx, 2.35, D / 2 + 2.4);
+    shade.castShadow = true;
+    g.add(shade);
+  }
+
+  // Barbecue on a trestle out front, a cook, and the sizzle.
+  const bz = D / 2 + 4.3;
+  g.add(box(2.0, 0.06, 0.8, wood, 0, 0.82, bz));
+  for (const lx of [-0.9, 0.9]) for (const lz of [-0.3, 0.3]) g.add(box(0.05, 0.82, 0.05, steel, lx, 0.41, bz + lz));
+  g.add(box(1.1, 0.22, 0.6, dark, -0.35, 0.96, bz));
+  g.add(box(1.0, 0.02, 0.5, mat(0x4a4a4a), -0.35, 1.08, bz));
+  for (let i = 0; i < 5; i++) {
+    const roll = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(i % 2 ? 0xe9c27a : 0xf6e7b0));
+    roll.scale.set(1.4, 0.7, 1);
+    roll.position.set(0.45 + (i % 3) * 0.18, 0.9, bz - 0.15 + Math.floor(i / 3) * 0.25);
+    g.add(roll);
+  }
+  g.add(box(0.3, 0.55, 0.3, mat(0xd8d8d8), 0.95, 0.28, bz - 0.7));
+  const plate = new THREE.Object3D();
+  plate.position.set(-0.35, 1.2, bz);
+  g.add(plate);
+  smoke.push(plate);
+
+  const cook = new THREE.Group();
+  cook.add(box(0.13, 0.8, 0.14, mat(0x2a3446), -0.1, 0.4, 0), box(0.13, 0.8, 0.14, mat(0x2a3446), 0.1, 0.4, 0));
+  cook.add(box(0.44, 0.64, 0.26, mat(0xf2f2f2), 0, 1.12, 0), box(0.4, 0.5, 0.03, mat(0x2f6b45), 0, 1.0, 0.14));
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), mat(0xe8b98f));
+  head.position.y = 1.58;
+  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.2, 10), mat(0xffffff));
+  hat.position.y = 1.75;
+  cook.add(head, hat);
+  cook.position.set(-0.35, 0, bz - 0.75);
+  g.add(cook);
+
+  // A-frame board facing the road.
+  const menu = canvasTex(256, 320, (x, w, h) => {
+    x.fillStyle = '#1e2420'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#c9a25c'; x.lineWidth = 6; x.strokeRect(8, 8, w - 16, h - 16);
+    x.fillStyle = '#f4ecd2'; x.textAlign = 'center';
+    x.font = 'bold 40px system-ui';
+    (s.special || 'Bacon & egg rolls').toUpperCase().split(' ').reduce((lines, word) => {
+      const last = lines[lines.length - 1];
+      if (last && (last + ' ' + word).length <= 8) lines[lines.length - 1] = last + ' ' + word; else lines.push(word);
+      return lines;
+    }, []).forEach((l, i) => x.fillText(l, w / 2, 80 + i * 52));
+    x.font = '26px system-ui'; x.fillStyle = '#ffd54a'; x.fillText('HOT OFF THE BBQ', w / 2, h - 40);
+  });
+  const easel = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9), new THREE.MeshLambertMaterial({ map: menu, side: THREE.DoubleSide }));
+  easel.position.set(1.9, 0.5, bz + 0.9);
+  easel.rotation.x = -0.18;
+  g.add(easel);
   return g;
 }

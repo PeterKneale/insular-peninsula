@@ -6,3 +6,5 @@
 kind = "bush_turkey"
 area_osm_way = 605419690  # King Reserve South
 count = 6
+
+# Placed relative to another sign: `along` metres to its left as seen from the road, `back` metres behind it.

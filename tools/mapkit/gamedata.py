@@ -159,6 +159,15 @@ def export(area: Area) -> Path:
     roads = _named_roads(json.loads((world / "roads.json").read_text()), c0, r0, W, H)
     signs = _junction_signs(roads, surf, solid, M) + _landmark_signs(roads, height, surf, M, c0, r0)
     for sg in signs:
+        if "width" in sg:
+            f = sg["facing"]
+            fx, fz, rx, rz = math.sin(f), -math.cos(f), math.cos(f), math.sin(f)
+            for a in np.arange(-sg["width"] / 2, sg["width"] / 2, 0.5):
+                for d in np.arange(-sg["depth"] / 2, sg["depth"] / 2, 0.5):
+                    cx, cy = int(sg["x"] + rx * a - fx * d), int(sg["z"] + rz * a - fz * d)
+                    if 0 <= cx < W and 0 <= cy < H:
+                        solid[cy, cx] = 1
+            continue
         x, y = int(sg["x"]), int(sg["z"])
         if 0 <= x < W and 0 <= y < H and solid[y, x] == 0 and surf[y, x] != M["asphalt"]:
             solid[y, x] = 3
@@ -259,6 +268,17 @@ def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> lis
     asphalt = np.argwhere(surf == M["asphalt"])
     out = []
     for sg in tomllib.loads(path.read_text()).get("sign", []):
+        if "next_to" in sg:
+            anchor = next((o for o in out if o["kind"] == sg["next_to"]), None)
+            if not anchor:
+                continue
+            f = anchor["facing"]
+            fx, fz, rx, rz = math.sin(f), -math.cos(f), math.cos(f), math.sin(f)
+            x = anchor["x"] + rx * sg.get("along", 0) - fx * sg.get("back", 0)
+            z = anchor["z"] + rz * sg.get("along", 0) - fz * sg.get("back", 0)
+            item = {k: v for k, v in sg.items() if k not in ("next_to", "along", "back")}
+            out.append(dict(item, x=round(x, 2), z=round(z, 2), facing=f))
+            continue
         if sg["kind"] == "no_right_turn":
             ways = [r for r in roads if r["name"] == sg["street"]]
             ends = [(r["points"][-1], r["points"][-2], r["width"]) for r in ways] + \
