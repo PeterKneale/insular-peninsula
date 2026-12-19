@@ -267,7 +267,7 @@ const aimAt = (car, t, back) => {
   check('traffic spawns, with a school bus and a fire truck', race.npcs.length >= 8 && race.npcs.some(n => n.spec.id === 'bus') && race.npcs.some(n => n.spec.id === 'firetruck'), `${race.npcs.length} vehicles`);
   let busStopped = false;
   let samples = 0, onRoad = 0, inside = 0, fastest = 0;
-  for (let t = 0; t < 60; t += 1 / CFG.physicsHz) {
+  for (let t = 0; t < 120; t += 1 / CFG.physicsHz) {
     race.step([{}, {}], 1 / CFG.physicsHz);
     for (const n of race.npcs) {
       samples++;
@@ -348,6 +348,16 @@ const aimAt = (car, t, back) => {
   const places = c.map(car => race.placeOf(car)).sort();
   check('four players: places 1st to 4th', places.join() === '1,2,3,4', places.join());
   check('four players all moving', c.every(car => car.speed > 3 || car.wrecked > 0), c.map(car => car.speed.toFixed(0)).join(' '));
+}
+
+{
+  // Police switched off: no patrols, and crashing into traffic brings no chase.
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.police = false;
+  race.reset(['sedan']);
+  race.clock = 0; race.state = 'racing';
+  race.offence(race.cars[0], 'crash');
+  check('police can be switched off', !race.npcs.some(n => n.spec.police) && race.cars[0].wanted === 0);
 }
 
 process.exit(failed ? 1 : 0);

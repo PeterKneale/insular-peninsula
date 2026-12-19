@@ -9,3 +9,6 @@ count = 6
 
 # Placed relative to another sign: `along` metres to its left as seen from the road, `back` metres behind it.
 # Fence along the side of an OSM area nearest a sign, `inset` metres inside it, with an open gate at the middle.
+# Extra places drawn in full detail (sharp ground, kerbs, signs, dense trees), besides the race routes.
+[[detail]]
+osm_way = 23051518  # the park road through Manly Dam, from the King Street gate past the picnic areas

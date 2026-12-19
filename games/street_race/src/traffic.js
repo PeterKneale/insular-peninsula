@@ -3,15 +3,26 @@ import { CFG, carSpec } from './config.js';
 
 export const NPC_WRECK_TIME = 8;
 
-// The bus heads for the nearest stop it did not just serve.
+// The bus heads for the nearest stop it did not just serve; other traffic drifts back toward the race when far from it.
 function goalOf(npc, graph) {
-  if (npc.spec.id !== 'bus' || !graph.stops?.length) return null;
-  if (npc.goalStop === undefined) {
+  if (npc.spec.id !== 'bus' || !graph.stops?.length) {
+    if (!graph.home?.length) return null;
+    let best = null, bd = Infinity;
+    for (const p of graph.home) { const d = Math.hypot(p[0] - npc.x, p[1] - npc.z); if (d < bd) { bd = d; best = p; } }
+    return bd > TRAFFIC.roam ? best : null;
+  }
+  if (npc.goalStop === undefined && npc.edge) {
+    // Of the nearest few stops, the one with the shortest drive from the end of this street section.
+    const [ex, ez] = graph.roads[npc.edge.ri].points[npc.edge.i + npc.edge.dir];
+    const near = graph.stops.map(([x, z], i) => ({ i, d: Math.hypot(x - npc.x, z - npc.z) }))
+      .filter(s => s.i !== npc.lastStop).sort((a, b) => a.d - b.d).slice(0, 6);
     let best = null;
-    graph.stops.forEach(([x, z], i) => {
-      const d = Math.hypot(x - npc.x, z - npc.z);
-      if (i !== npc.lastStop && (!best || d < best.d)) best = { d, i };
-    });
+    for (const s of near) {
+      const [x, z] = graph.stops[s.i], path = graph.route(ex, ez, x, z);
+      let d = Math.hypot(ex - npc.x, ez - npc.z);
+      for (let k = 1; k < path.length; k++) d += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
+      if (path.length && (!best || d < best.d)) best = { d, i: s.i };
+    }
     npc.goalStop = best?.i;
   }
   return graph.stops[npc.goalStop];
@@ -29,6 +40,7 @@ export const TRAFFIC = {
   gap: 7, // metres kept to the car ahead
   lookAhead: 28,
   knockTime: 1.6,
+  roam: 450, // metres from the race route before traffic heads back toward it
   types: ['sedan', 'hatch', 'ute', 'van', 'sedan'],
   colours: [0xd9d9d4, 0x6c7178, 0x23272e, 0x8a2b2b, 0x2f5d8a, 0xc9b98f, 0x41604a, 0xf0f0ee],
 };
@@ -72,6 +84,19 @@ export class RoadGraph {
     return (this.main = best?.members || new Set());
   }
 
+  // Bus stops a bus can pull up at: beside a drivable road.
+  servedStops(stops) {
+    return stops.filter(([x, z]) => this.roads.some(r => r.points.some(([px, pz], i) => {
+      const [qx, qz] = r.points[i + 1] || [px, pz], dx = qx - px, dz = qz - pz, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - px) * dx + (z - pz) * dz) / L));
+      return Math.hypot(x - px - dx * t, z - pz - dz * t) < r.width / 2 + 5;
+    })));
+  }
+
+  nearHome(x, z) {
+    return !this.home?.length || this.home.some(p => Math.hypot(p[0] - x, p[1] - z) < TRAFFIC.roam * 0.8);
+  }
+
   usable(x, z) {
     return this.ground.inside(x - 6, z - 6) && this.ground.inside(x + 6, z + 6);
   }
@@ -86,6 +111,13 @@ export class RoadGraph {
       return this.usable(nx, nz);
     });
     if (!options.length) return { ri: e.ri, i: j, dir: -e.dir };
+    if (goal && options.length > 1) {
+      const path = this.route(x, z, goal[0], goal[1]);
+      if (path.length > 1) {
+        const want = key(...path[1]), o = options.find(o => key(...this.roads[o.ri].points[o.i + o.dir]) === want);
+        if (o) return o;
+      }
+    }
     if (goal && options.length > 1 && rnd() < 0.85) {
       const far = o => { const [nx, nz] = this.roads[o.ri].points[o.i + o.dir]; return Math.hypot(nx - goal[0], nz - goal[1]); };
       return options.reduce((a, b) => (far(b) < far(a) ? b : a));
@@ -148,6 +180,71 @@ export class RoadGraph {
     const path = [];
     for (let u = t; u >= 0; u = prev[u]) path.push(this.nodes[u]);
     return path.reverse();
+  }
+
+  // A street junction or bend some way from a spot, preferably behind the given heading.
+  spotNear(x, z, heading, min, max) {
+    this.route(0, 0, 0, 0);
+    const main = this.mainNetwork(), [hx, hz] = fwd(heading);
+    let best = null;
+    this.nodes.forEach(([nx, nz]) => {
+      const d = Math.hypot(nx - x, nz - z);
+      if (d < min || d > max || !this.usable(nx, nz)) return;
+      if (!(this.at.get(key(nx, nz)) || []).some(o => main.has(o.ri))) return;
+      const score = (nx - x) * hx + (nz - z) * hz + Math.abs(d - (min + max) / 2);
+      if (!best || score < best.score) best = { score, x: nx, z: nz };
+    });
+    return best;
+  }
+
+  // Closest point on any street section: { a, b } node indices, the point and its distance.
+  nearestSegment(x, z) {
+    this.route(0, 0, 0, 0);
+    if (!this.segments) {
+      this.segments = [];
+      this.adj.forEach((list, a) => list.forEach(([b]) => { if (a < b) this.segments.push([a, b]); }));
+    }
+    let best = null;
+    for (const [a, b] of this.segments) {
+      const [ax, az] = this.nodes[a], [bx, bz] = this.nodes[b], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L)), px = ax + dx * t, pz = az + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (!best || d < best.d) best = { a, b, px, pz, d };
+    }
+    return best;
+  }
+
+  // Road-following line from one spot to another, sampled every few metres, joining each end at its nearest street.
+  pathBetween(ax, az, bx, bz, every = 6) {
+    const s = this.nearestSegment(ax, az), e = this.nearestSegment(bx, bz);
+    if (!s || !e) return [];
+    let pts;
+    if ((s.a === e.a && s.b === e.b) || (s.a === e.b && s.b === e.a)) {
+      pts = [[s.px, s.pz], [e.px, e.pz]];
+    } else {
+      const n = this.nodes.length, dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), heap = [];
+      for (const k of [s.a, s.b]) {
+        dist[k] = Math.hypot(this.nodes[k][0] - s.px, this.nodes[k][1] - s.pz);
+        heapPush(heap, [dist[k], k]);
+      }
+      while (heap.length) {
+        const [d, u] = heapPop(heap);
+        if (d > dist[u]) continue;
+        for (const [v, w] of this.adj[u]) if (d + w < dist[v]) { dist[v] = d + w; prev[v] = u; heapPush(heap, [d + w, v]); }
+      }
+      const endCost = k => dist[k] + Math.hypot(this.nodes[k][0] - e.px, this.nodes[k][1] - e.pz);
+      const end = endCost(e.a) <= endCost(e.b) ? e.a : e.b;
+      if (dist[end] === Infinity) return [];
+      const nodes = [];
+      for (let u = end; u >= 0; u = prev[u]) nodes.push(this.nodes[u]);
+      pts = [[s.px, s.pz], ...nodes.reverse(), [e.px, e.pz]];
+    }
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, z0] = pts[i - 1], [x1, z1] = pts[i], k = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / every));
+      for (let j = 1; j <= k; j++) out.push([x0 + (x1 - x0) * j / k, z0 + (z1 - z0) * j / k]);
+    }
+    return out;
   }
 
   // Nearest lane on the main network for an NPC that left it, facing the way it points.
@@ -218,7 +315,7 @@ export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types) {
     if (!main.has(ri)) return;
     for (let i = 0; i + 1 < r.points.length; i++) {
       const [x0, z0] = r.points[i], [x1, z1] = r.points[i + 1];
-      if (Math.hypot(x1 - x0, z1 - z0) > 12 && graph.usable(x0, z0) && graph.usable(x1, z1)) edges.push({ ri, i, dir: 1 });
+      if (Math.hypot(x1 - x0, z1 - z0) > 12 && graph.usable(x0, z0) && graph.usable(x1, z1) && graph.nearHome(x0, z0)) edges.push({ ri, i, dir: 1 });
     }
   });
   const npcs = [];

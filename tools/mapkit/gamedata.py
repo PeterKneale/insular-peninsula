@@ -13,7 +13,13 @@ from . import terrain
 from .config import DATA, ROOT, Area
 
 TEX_PX_PER_M = 4
-MARGIN_M = 150
+EXTEND_M = 2000  # map reaches this far past the drive in every direction, within the world
+DETAIL_M = 350  # full detail (sharp ground, signs, kerbs, dense trees) this close to a race route
+TILE_M = 500
+FAR_PX_PER_M = 1.5
+FAR_TREE_KEEP = 0.4
+HEIGHT_STEP = 2
+MINIMAP_PX_PER_M = 0.5
 ROOF_COLOURS = ["#b5543c", "#8e3b2f", "#4a4f57", "#3b3b3b", "#9aa0a6", "#6b5a4e", "#a5674f"]
 WALL_COLOURS = ["#e8dcc0", "#f0eee8", "#d8bf8a", "#b0623f", "#c9b8a0", "#b8b8b0", "#9c5a3c"]
 # Trees per square metre by ground material.
@@ -70,8 +76,8 @@ def export(area: Area) -> Path:
         raise SystemExit("No drive photos in the world: run `mapkit pull` then `mapkit all`")
 
     xs, ys = [c["x"] for c in drive], [c["y"] for c in drive]
-    c0, r0 = max(int(min(xs) - MARGIN_M), 0), max(int(min(ys) - MARGIN_M), 0)
-    c1, r1 = min(int(max(xs) + MARGIN_M), area.size), min(int(max(ys) + MARGIN_M), area.size)
+    c0, r0 = max(int(min(xs) - EXTEND_M), 0), max(int(min(ys) - EXTEND_M), 0)
+    c1, r1 = min(int(max(xs) + EXTEND_M), area.size), min(int(max(ys) + EXTEND_M), area.size)
     W, H = c1 - c0, r1 - r0
 
     elev = terrain.elevation_grid(area)[r0:r1, c0:c1].astype(np.float64)
@@ -79,6 +85,8 @@ def export(area: Area) -> Path:
     base_m = float(elev.min())
     height = (elev - base_m).astype("<f4")
     surf = surf_all[r0:r1, c0:c1].copy()
+    routes = [[(c["x"] - c0, c["y"] - r0) for c in drive]] + _detail_ways(area, c0, r0)
+    detail = _detail_grid(routes, W, H)
     ids = ids_all[r0:r1, c0:c1]
     solid = (ids > 0).astype(np.uint8)
 
@@ -124,7 +132,8 @@ def export(area: Area) -> Path:
         cand = np.argwhere((surf == M[name]) & ~blocked)
         if len(cand) == 0:
             continue
-        pick = cand[nprng.random(len(cand)) < dens]
+        keep = np.where(detail.at_cells(cand[:, 1], cand[:, 0]), 1.0, FAR_TREE_KEEP)
+        pick = cand[nprng.random(len(cand)) < dens * keep]
         for r, c in pick:
             x, y = c + rng.random(), r + rng.random()
             big = name == "forest_floor"
@@ -134,30 +143,21 @@ def export(area: Area) -> Path:
         if solid[int(y), int(x)] == 0:
             solid[int(y), int(x)] = 2
 
-    # Ground texture: material colours, softened edges, grain on soft ground, then road centre lines.
+    # Ground texture in tiles: sharp near the routes, coarser further out; plus a small overview for the minimap.
     pal = np.array([[int(m["color"][i:i + 2], 16) for i in (1, 3, 5)] for m in man["materials"]], dtype=np.float32)
     pal[M["building_floor"]] = pal[M["paving"]]
-    tex = np.repeat(np.repeat(pal[surf], TEX_PX_PER_M, 0), TEX_PX_PER_M, 1)
-    soft = np.repeat(np.repeat(np.isin(surf, [M[n] for n in ("grass", "garden", "forest_floor", "scrub", "cemetery", "wetland")]),
-                               TEX_PX_PER_M, 0), TEX_PX_PER_M, 1)
-    grain = nprng.normal(0, 7, tex.shape[:2]).astype(np.float32)
-    tex += (grain * np.where(soft, 1.0, 0.35))[..., None]
-    img = Image.fromarray(np.clip(tex, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.1))
-    img = _crisp_layer(img, footpaths, FOOTPATH_M, (196, 192, 183), nprng)
-    img = _crisp_layer(img, [r["points"] for r in local], [r.get("width_m", 6) for r in local], tuple(int(v) for v in pal[M["asphalt"]]), nprng)
-    d = ImageDraw.Draw(img)
-    for road in json.loads((world / "roads.json").read_text()):
-        if road["type"] not in MARKED_ROADS or road.get("width_m", 0) < 6:
-            continue
-        pts = [((x - c0) * TEX_PX_PER_M, (y - r0) * TEX_PX_PER_M) for x, y in road["points"]]
-        _dashes(d, pts, on=3 * TEX_PX_PER_M, off=5 * TEX_PX_PER_M, fill=(236, 236, 228), width=1)
-    img.save(out / "ground.jpg", quality=88)
+    marked = [[(x - c0, y - r0) for x, y in r["points"]] for r in all_roads if r["type"] in MARKED_ROADS and r.get("width_m", 0) >= 6]
+    tiles = _ground_tiles(out, surf, pal, M, footpaths, local, marked, detail, nprng)
+    _minimap(out, surf, pal, M, local)
 
-    (out / "height.bin").write_bytes(np.ascontiguousarray(height).tobytes())
+
+    hgrid = np.ascontiguousarray(height[::HEIGHT_STEP, ::HEIGHT_STEP])
+    (out / "height.bin").write_bytes(hgrid.tobytes())
+    (out / "ground.jpg").unlink(missing_ok=True)
     (out / "surface.bin").write_bytes(np.ascontiguousarray(surf, dtype=np.uint8).tobytes())
     path = [[round(c["x"] - c0, 2), round(c["y"] - r0, 2)] for c in drive]
     roads = _named_roads(json.loads((world / "roads.json").read_text()), c0, r0, W, H)
-    signs = _junction_signs(roads, surf, solid, M) + _landmark_signs(roads, height, surf, M, c0, r0)
+    signs = [s for s in _junction_signs(roads, surf, solid, M) if detail.at(s["x"], s["z"])] + _landmark_signs(roads, height, surf, M, c0, r0)
     for sg in signs:
         if "width" in sg:
             f = sg["facing"]
@@ -175,22 +175,123 @@ def export(area: Area) -> Path:
     scene = {
         "format": "mapkit-gamedata", "version": 1, "name": area.name,
         "width": W, "depth": H, "cell_m": 1.0, "texture_px_per_m": TEX_PX_PER_M,
+        "height_step": HEIGHT_STEP, "height_size": [hgrid.shape[1], hgrid.shape[0]],
+        "tiles": tiles, "minimap": {"file": "minimap.jpg", "px_per_m": MINIMAP_PX_PER_M}, "detail_box": detail.box,
         "axes": "x = east, z = south (metres from the north-west corner); height.bin is metres above base_m",
         "base_m": round(base_m, 2), "offset_in_world": [c0, r0],
         "materials": names, "buildings": buildings, "trees": trees,
-        "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths],
-        "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs],
+        "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
+        "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
                       if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "critters": _critters(area, c0, r0),
-        "files": {"height": "height.bin (float32)", "surface": "surface.bin (uint8 material)",
-                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence)", "ground": "ground.jpg"},
+        "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
+                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
     }
     (out / "solid.bin").write_bytes(np.ascontiguousarray(solid).tobytes())
     (out / "scene.json").write_text(json.dumps(scene, separators=(",", ":")))
     print(f"Game data: {W} x {H} m, {len(buildings)} buildings, {len(trees)} trees, {len(roads)} named roads, "
-          f"{len(signs)} signs, {len(path)} path points -> {out}")
+          f"{len(signs)} signs, {len(tiles['list'])} ground tiles, {len(path)} path points -> {out}")
     return out
+
+
+class _Detail:
+    """Coarse mask of where the map is within DETAIL_M of a race route."""
+
+    def __init__(self, mask: np.ndarray, cell: int):
+        self.mask, self.cell = mask, cell
+        ys, xs = np.nonzero(mask)
+        self.box = [int(xs.min() * cell), int(ys.min() * cell), int((xs.max() + 1) * cell), int((ys.max() + 1) * cell)] if len(xs) else None
+
+    def at(self, x, y) -> bool:
+        h, w = self.mask.shape
+        return bool(self.mask[min(max(int(y) // self.cell, 0), h - 1), min(max(int(x) // self.cell, 0), w - 1)])
+
+    def at_cells(self, xs, ys):
+        h, w = self.mask.shape
+        return self.mask[np.clip(ys // self.cell, 0, h - 1), np.clip(xs // self.cell, 0, w - 1)]
+
+    def overlaps(self, x0, y0, x1, y1) -> bool:
+        h, w = self.mask.shape
+        return bool(self.mask[max(y0 // self.cell, 0):min(y1 // self.cell + 1, h), max(x0 // self.cell, 0):min(x1 // self.cell + 1, w)].any())
+
+
+def _detail_ways(area: Area, c0: int, r0: int) -> list:
+    path = ROOT / "landmarks.toml"
+    wanted = {d["osm_way"] for d in (tomllib.loads(path.read_text()).get("detail", []) if path.exists() else [])}
+    if not wanted:
+        return []
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    out = []
+    for e in els:
+        if e["type"] == "way" and e["id"] in wanted:
+            pts = [area.to_grid(nodes[n]["lat"], nodes[n]["lon"]) for n in e["nodes"] if n in nodes]
+            out.append([(x - c0, y - r0) for x, y in pts])
+    return out
+
+
+def _detail_grid(routes, W: int, H: int, cell: int = 10) -> _Detail:
+    gx = (np.arange(W // cell + 1) + 0.5) * cell
+    gy = (np.arange(H // cell + 1) + 0.5) * cell
+    d2 = np.full((len(gy), len(gx)), np.inf)
+    for route in routes:
+        for x, y in _densify(route, cell):
+            d2 = np.minimum(d2, (gx[None, :] - x) ** 2 + (gy[:, None] - y) ** 2)
+    return _Detail(d2 <= DETAIL_M ** 2, cell)
+
+
+def _ground_tiles(out: Path, surf, pal, M, footpaths, roads, marked, detail: _Detail, nprng) -> dict:
+    H, W = surf.shape
+    folder = out / "tiles"
+    folder.mkdir(exist_ok=True)
+    for old in folder.glob("*.jpg"):
+        old.unlink()
+    soft_ids = [M[n] for n in ("grass", "garden", "forest_floor", "scrub", "cemetery", "wetland")]
+    asphalt = tuple(int(v) for v in pal[M["asphalt"]])
+    near = lambda line, a, b, c, d: any(a <= x <= c and b <= y <= d for x, y in line[::3]) or any(a <= x <= c and b <= y <= d for x, y in line[-1:])
+    listing = []
+    for y0 in range(0, H, TILE_M):
+        for x0 in range(0, W, TILE_M):
+            w, h = min(TILE_M, W - x0), min(TILE_M, H - y0)
+            ppm = TEX_PX_PER_M if detail.overlaps(x0, y0, x0 + w, y0 + h) else FAR_PX_PER_M
+            s = max(1, math.ceil(ppm))
+            pad = 4
+            xa, ya, xb, yb = max(x0 - pad, 0), max(y0 - pad, 0), min(x0 + w + pad, W), min(y0 + h + pad, H)
+            sub = surf[ya:yb, xa:xb]
+            tex = np.repeat(np.repeat(pal[sub], s, 0), s, 1)
+            soft = np.repeat(np.repeat(np.isin(sub, soft_ids), s, 0), s, 1)
+            tex += (nprng.normal(0, 7, tex.shape[:2]).astype(np.float32) * np.where(soft, 1.0, 0.35))[..., None]
+            img = Image.fromarray(np.clip(tex, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.1 * s / TEX_PX_PER_M))
+            box = (xa - 30, ya - 30, xb + 30, yb + 30)
+            fp = [l for l in footpaths if near(l, *box)]
+            rd = [r for r in roads if near(r["points"], *box)]
+            img = _crisp_layer(img, fp, FOOTPATH_M, (196, 192, 183), nprng, s, xa, ya)
+            img = _crisp_layer(img, [r["points"] for r in rd], [r.get("width_m", 6) for r in rd], asphalt, nprng, s, xa, ya)
+            d = ImageDraw.Draw(img)
+            for line in marked:
+                if near(line, *box):
+                    _dashes(d, [((x - xa) * s, (y - ya) * s) for x, y in line], on=3 * s, off=5 * s, fill=(236, 236, 228), width=1)
+            img = img.crop(((x0 - xa) * s, (y0 - ya) * s, (x0 - xa + w) * s, (y0 - ya + h) * s))
+            size = (max(1, round(w * ppm)), max(1, round(h * ppm)))
+            if img.size != size:
+                img = img.resize(size, Image.LANCZOS)
+            name = f"tiles/g_{x0 // TILE_M}_{y0 // TILE_M}.jpg"
+            img.save(out / name, quality=86)
+            listing.append({"file": name, "x": x0, "z": y0, "w": w, "h": h})
+    return {"size": TILE_M, "list": listing}
+
+
+def _minimap(out: Path, surf, pal, M, roads):
+    step = round(1 / MINIMAP_PX_PER_M)
+    img = Image.fromarray(np.clip(pal[surf[::step, ::step]], 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    colour = tuple(int(v) for v in pal[M["asphalt"]])
+    for r in roads:
+        pts = [(x * MINIMAP_PX_PER_M, y * MINIMAP_PX_PER_M) for x, y in r["points"]]
+        if len(pts) > 1:
+            d.line(pts, fill=colour, width=max(1, round(r.get("width_m", 6) * MINIMAP_PX_PER_M)))
+    img.save(out / "minimap.jpg", quality=82)
 
 
 def _dashes(d: ImageDraw.ImageDraw, pts, on: float, off: float, fill, width: int):
@@ -451,17 +552,17 @@ def _footpaths_and_kerbs(roads: list[dict], surf, ids, M):
     return footpaths, kerbs
 
 
-def _crisp_layer(img: Image.Image, lines, widths, colour, rng) -> Image.Image:
+def _crisp_layer(img: Image.Image, lines, widths, colour, rng, s: float = TEX_PX_PER_M, ox: float = 0, oy: float = 0) -> Image.Image:
     """Paints polylines with hard edges and a little grain over the texture."""
     if not isinstance(widths, list):
         widths = [widths] * len(lines)
     mask = Image.new("L", img.size, 0)
     d = ImageDraw.Draw(mask)
     for line, w in zip(lines, widths):
-        pts = [(x * TEX_PX_PER_M, y * TEX_PX_PER_M) for x, y in line]
+        pts = [((x - ox) * s, (y - oy) * s) for x, y in line]
         if len(pts) > 1:
-            d.line(pts, fill=255, width=max(1, int(round(w * TEX_PX_PER_M))), joint="curve")
-            r = w * TEX_PX_PER_M / 2
+            d.line(pts, fill=255, width=max(1, int(round(w * s))), joint="curve")
+            r = w * s / 2
             for x, y in (pts[0], pts[-1]):
                 d.ellipse((x - r, y - r, x + r, y + r), fill=255)
     base = np.empty((img.size[1], img.size[0], 3), np.float32)

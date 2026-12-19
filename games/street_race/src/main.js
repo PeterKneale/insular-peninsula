@@ -11,24 +11,33 @@ const CSS_COLOURS = ['#4f93ff', '#ff5a4f', '#3ee07a', '#ffd23a'];
 const SEATS = 4;
 
 const loading = document.getElementById('loading');
-const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin', 'ground.jpg'];
+const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin'];
 const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js'];
 
 async function loadData() {
   const get = f => fetch(new URL(f, DATA), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
-  const [d, h, s, so, tex] = await Promise.all([
+  const [d, h, s, so] = await Promise.all([
     get('scene.json').then(r => r.json()),
     get('height.bin').then(r => r.arrayBuffer()).then(b => new Float32Array(b)),
     get('surface.bin').then(r => r.arrayBuffer()).then(b => new Uint8Array(b)),
     get('solid.bin').then(r => r.arrayBuffer()).then(b => new Uint8Array(b)),
-    new THREE.TextureLoader().loadAsync(new URL(`ground.jpg?t=${Date.now()}`, DATA).href),
   ]);
-  if (h.length !== d.width * d.depth || so.length !== d.width * d.depth) throw new Error('map files are mid-write');
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return { data: d, ground: new Ground(d, h, s, so), groundTex: tex };
+  const [hw, hd] = d.height_size || [d.width, d.depth];
+  if (h.length !== hw * hd || so.length !== d.width * d.depth) throw new Error('map files are mid-write');
+  // Ground tiles (or one texture for older single-image maps) and the minimap overview.
+  const t = Date.now(), loader = new THREE.TextureLoader();
+  const list = d.tiles?.list || [{ file: 'ground.jpg', x: 0, z: 0, w: d.width, h: d.depth }];
+  const tiles = await Promise.all(list.map(async tile => {
+    const tex = await loader.loadAsync(new URL(`${tile.file}?t=${t}`, DATA).href);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return { ...tile, tex };
+  }));
+  const mini = d.minimap ? await loader.loadAsync(new URL(`${d.minimap.file}?t=${t}`, DATA).href) : tiles[0].tex;
+  return { data: d, ground: new Ground(d, h, s, so), tiles, mini: { image: mini.image, ppm: d.minimap?.px_per_m || tiles[0].tex.image.width / d.width } };
 }
 
-let { data, ground, groundTex } = await loadData();
+let { data, ground, tiles, mini } = await loadData();
 const race = new Race(data, ground);
 const controls = new Controls();
 const sound = new Sound();
@@ -39,7 +48,6 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
-groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
 const scene3 = new THREE.Scene();
 let worldRoot = null;
@@ -94,14 +102,14 @@ async function buildVisuals(version) {
   const q = version ? `?v=${version}` : '';
   const [s3, sg, cr, pp] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
-  const world = s3.buildWorld(root, data, ground, groundTex);
+  const world = s3.buildWorld(root, data, ground, tiles);
   const course = s3.buildCourse3d(root, race, ground);
   const signs = sg.buildSigns(root, data, ground);
   const wildlife = new cr.Critters(root, data, ground);
   const walkers = new pp.People(root, data, ground);
   if (worldRoot) {
     scene3.remove(worldRoot);
-    disposeTree(worldRoot, groundTex);
+    disposeTree(worldRoot, new Set(tiles.map(t => t.tex)));
   }
   scene3.background = root.background;
   scene3.fog = root.fog;
@@ -122,7 +130,7 @@ function disposeTree(root, keep) {
     o.geometry?.dispose();
     for (const m of [o.material].flat()) {
       if (!m) continue;
-      for (const v of Object.values(m)) if (v?.isTexture && v !== keep) v.dispose();
+      for (const v of Object.values(m)) if (v?.isTexture && !keep.has(v)) v.dispose();
       m.dispose();
     }
   });
@@ -153,14 +161,13 @@ async function watchWorld() {
     try {
       if (dataChanged) {
         const next = await loadData();
-        const oldTex = groundTex;
-        ({ data, ground, groundTex } = next);
-        groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        const oldTiles = tiles;
+        ({ data, ground, tiles, mini } = next);
         race.ground = ground;
         race.setTrees(data.trees || []);
         fallDirs.clear();
         await buildVisuals(Date.now());
-        oldTex.dispose();
+        for (const t of oldTiles) t.tex.dispose();
         minimapBase = makeMinimapBase();
       } else {
         await buildVisuals(Date.now());
@@ -317,6 +324,11 @@ function handleMeta(inputs) {
 
 function handleSelect(raw) {
   let go = false;
+  if (raw.some(s => s.reset)) {
+    race.police = !race.police;
+    sound.tone(0, race.police ? 660 : 330, 0.1, 'square', 0.07);
+    restart();
+  }
   raw.forEach((s, seat) => {
     if (!joined[seat]) {
       if (controls.pads[seat] && (s.a || s.start)) {
@@ -367,6 +379,7 @@ function restart() {
   renderer.shadowMap.needsUpdate = true;
   paused = false;
   snap.fill(true);
+  schoolSaid.fill(false);
   lastBeep = null;
 }
 
@@ -379,12 +392,18 @@ const COP_LINES = {
   escaped: ['They got away. This time!', 'Where did they go?'],
 };
 const copSaid = [0, 0, 0, 0];
+const schoolSaid = [false, false, false, false];
 
 // The police speak with an Australian voice where the browser has one, and the words show on screen.
 function copSays(k, kind) {
   const list = COP_LINES[kind], line = list[Math.floor(Math.random() * list.length)];
   copSaid[k] = performance.now();
+  say(k, line, 'POLICE', 0.8);
+}
+
+function say(k, line, who, pitch) {
   const hud = huds[k];
+  hud.cop.dataset.who = who;
   hud.cop.textContent = line;
   hud.cop.style.opacity = 1;
   clearTimeout(hud.copTimer);
@@ -394,7 +413,7 @@ function copSays(k, kind) {
   const u = new SpeechSynthesisUtterance(line), voices = synth.getVoices();
   u.voice = voices.find(v => v.lang === 'en-AU') || voices.find(v => v.lang.startsWith('en')) || null;
   u.rate = 1.05;
-  u.pitch = 0.8;
+  u.pitch = pitch;
   synth.cancel();
   synth.speak(u);
 }
@@ -668,6 +687,11 @@ function updateHud(i, car, input) {
   // Close behind you, the police keep telling you off.
   const cop = car.wanted > 0 && race.npcs.find(n => n.chase === i && Math.hypot(n.x - car.x, n.z - car.z) < 90);
   if (cop && !paused && performance.now() - copSaid[i] > 6500) copSays(i, 'chase');
+  const school = data.signs?.find(s => s.kind === 'school_sign');
+  if (school && !selecting && !schoolSaid[i] && race.state === 'racing' && Math.hypot(car.x - school.x, car.z - school.z) < 30) {
+    schoolSaid[i] = true;
+    say(i, "Hey, that's my school!", NAMES[i].toUpperCase(), 1.35);
+  }
   hud.wanted.className = `wanted${Math.floor(performance.now() / 250) % 2 ? ' alt' : ''}`;
   if (car.wanted > 0) hud.wanted.textContent = `POLICE CHASE · ${Math.ceil(car.wanted)}`;
 
@@ -679,46 +703,53 @@ function updateHud(i, car, input) {
   drawMinimap(hud.mini, i);
 }
 
+const MINI_VIEW_M = 600;
+
+// The whole map at minimap scale, with the route and home; drawMinimap shows a window of it around each player.
 function makeMinimapBase() {
-  const c = document.createElement('canvas');
-  c.width = 220;
-  c.height = 200;
-  const x = c.getContext('2d'), s = Math.min(c.width / data.width, c.height / data.depth);
-  x.globalAlpha = 0.9;
-  x.drawImage(groundTex.image, 0, 0, data.width * s, data.depth * s);
-  x.globalAlpha = 1;
-  x.strokeStyle = 'rgba(255,214,0,.85)';
-  x.lineWidth = 2;
+  const c = document.createElement('canvas'), p = mini.ppm;
+  c.width = Math.round(data.width * p);
+  c.height = Math.round(data.depth * p);
+  const x = c.getContext('2d');
+  x.drawImage(mini.image, 0, 0, c.width, c.height);
+  x.strokeStyle = 'rgba(255,214,0,.9)';
+  x.lineWidth = 3;
   x.beginPath();
-  race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * s, pz * s) : x.moveTo(px * s, pz * s)));
+  race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * p, pz * p) : x.moveTo(px * p, pz * p)));
   x.stroke();
-  drawHome(x, race.course.start.x * s, race.course.start.z * s, 7);
-  return { canvas: c, s };
+  drawHome(x, race.course.start.x * p, race.course.start.z * p, 9);
+  return { canvas: c, p };
 }
 
 function drawMinimap(canvas, i) {
-  const x = canvas.getContext('2d'), s = minimapBase.s;
-  x.drawImage(minimapBase.canvas, 0, 0);
-  const cps = race.course.checkpoints, me = race.cars[i];
-  const cp = cps[Math.min(me.next, cps.length - 1)];
+  const x = canvas.getContext('2d'), { p } = minimapBase, me = race.cars[i];
+  const k = canvas.width / MINI_VIEW_M, viewD = canvas.height / k, ox = me.x - MINI_VIEW_M / 2, oz = me.z - viewD / 2;
+  const sx = gx => (gx - ox) * k, sz = gz => (gz - oz) * k;
+  x.fillStyle = '#2a3a2a';
+  x.fillRect(0, 0, canvas.width, canvas.height);
+  x.globalAlpha = 0.92;
+  x.drawImage(minimapBase.canvas, ox * p, oz * p, MINI_VIEW_M * p, viewD * p, 0, 0, canvas.width, canvas.height);
+  x.globalAlpha = 1;
+  const cps = race.course.checkpoints, cp = cps[Math.min(me.next, cps.length - 1)];
+  const cx = Math.min(Math.max(sx(cp.x), 6), canvas.width - 6), cz = Math.min(Math.max(sz(cp.z), 6), canvas.height - 6);
   x.strokeStyle = CSS_COLOURS[i];
   x.lineWidth = 3;
   x.beginPath();
-  x.arc(cp.x * s, cp.z * s, 6, 0, Math.PI * 2);
+  x.arc(cx, cz, 6, 0, Math.PI * 2);
   x.stroke();
   const blink = Math.floor(performance.now() / 250) % 2;
   for (const n of race.npcs) {
     x.fillStyle = n.chase != null ? (blink ? '#ff3030' : '#3070ff') : n.spec.police ? '#3070ff' : '#c8c8c8';
     x.beginPath();
-    x.arc(n.x * s, n.z * s, 2.5, 0, Math.PI * 2);
+    x.arc(sx(n.x), sz(n.z), 2.5, 0, Math.PI * 2);
     x.fill();
   }
-  race.cars.forEach((car, k) => {
-    x.fillStyle = CSS_COLOURS[k];
+  race.cars.forEach((car, c) => {
+    x.fillStyle = CSS_COLOURS[c];
     x.strokeStyle = '#fff';
-    x.lineWidth = k === i ? 2 : 1;
+    x.lineWidth = c === i ? 2 : 1;
     x.beginPath();
-    x.arc(car.x * s, car.z * s, k === i ? 5 : 4, 0, Math.PI * 2);
+    x.arc(sx(car.x), sz(car.z), c === i ? 5 : 4, 0, Math.PI * 2);
     x.fill();
     x.stroke();
   });
@@ -738,6 +769,7 @@ function updateCentre(inputs) {
   let html = '';
   if (selecting) {
     html = '<span style="font-size:52px">Choose your car</span>';
+    html += `<small style="font-size:18px">Police: <b style="color:${race.police ? '#7dff8a' : '#ff8a7a'}">${race.police ? 'ON' : 'OFF'}</b> · Y (or R) to change</small>`;
     const waiting = joined.some((j, s) => j && !ready[s]);
     if (ready.some(Boolean) && waiting) html += '<small>Waiting for everyone to lock in · Menu (or Enter) to start now</small>';
     if ([2, 3].some(s => !joined[s] && controls.pads[s])) html += '<small>Players 3 and 4: press A on your controller to join</small>';

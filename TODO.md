@@ -1,12 +1,14 @@
 # Street Race todo
 
 ## Doing
-- [ ] Extend the map about 2 km further out in every direction
+- [ ] Barbecues at the Manly Dam picnic areas
 
 ## Next
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
+- [ ] Ducks on Manly Dam, and a friendly lake monster in the water
+- [ ] A sign for the UNSW Water Research Laboratory
 - [ ] Signs for David Thomas Reserve (after the map is bigger)
 - [ ] The Mermaid Pools, with a mermaid sitting there (after the map is bigger)
 - [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure"
@@ -20,6 +22,10 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Map extended to the full 4 km x 4 km area (Manly Dam, its park road and picnic areas included), tiled ground, scrolling minimap
+- [x] Police on/off option on the start screen (Y or R)
+- [x] "Hey, that's the school!" when a player drives past the school
+- [x] Police drive along the roads properly when chasing, and get sent in from nearby when you are far from a patrol
 - [x] Talking police (Australian voice where available, with captions) telling you how naughty you are
 - [x] Up to four players: controllers 3 and 4 press A to join; four-way split screen (three players get an overhead view in the spare corner)
 - [x] People spot cars about 2.5 s away and run clear of their path

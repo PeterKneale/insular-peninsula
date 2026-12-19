@@ -12,16 +12,19 @@ export class Ground {
     this.W = scene.width;
     this.D = scene.depth;
     this.height = height;
+    // Heights are sampled every `step` metres at cell centres.
+    this.step = scene.height_step || 1;
+    [this.HW, this.HD] = scene.height_size || [this.W, this.D];
     this.surface = surface;
     this.solid = solid;
     this.materials = scene.materials;
   }
 
   heightAt(x, z) {
-    const fx = Math.min(Math.max(x - 0.5, 0), this.W - 1.001);
-    const fz = Math.min(Math.max(z - 0.5, 0), this.D - 1.001);
+    const fx = Math.min(Math.max((x - 0.5) / this.step, 0), this.HW - 1.001);
+    const fz = Math.min(Math.max((z - 0.5) / this.step, 0), this.HD - 1.001);
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
-    const W = this.W, h = this.height;
+    const W = this.HW, h = this.height;
     const a = h[j * W + i], b = h[j * W + i + 1], c = h[(j + 1) * W + i], d = h[(j + 1) * W + i + 1];
     return (1 - v) * ((1 - u) * a + u * b) + v * ((1 - u) * c + u * d);
   }
@@ -142,8 +145,10 @@ export class Race {
     this.ground = ground;
     this.course = buildCourse(scene, ground);
     this.trafficCount = traffic;
+    this.police = true;
     this.graph = new RoadGraph(scene.roads || [], ground);
-    this.graph.stops = scene.bus_stops || [];
+    this.graph.stops = this.graph.servedStops(scene.bus_stops || []);
+    this.graph.home = this.course.path.filter((_, i) => i % 4 === 0);
     this.setTrees(scene.trees || []);
     this.reset();
   }
@@ -187,7 +192,7 @@ export class Race {
     if (this.trees) this.restoreTrees();
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const special = ['bus', 'firetruck', 'police', 'police'];
+    const special = ['bus', 'firetruck', ...(this.police ? ['police', 'police'] : [])];
     const types = [...special, ...Array.from({ length: this.trafficCount }, (_, i) => TRAFFIC.types[i % TRAFFIC.types.length])];
     this.npcs = spawnTraffic(this.graph, this.trafficCount ? types.length : 0, this.keepClear(), this.rnd, types);
     for (const n of this.npcs) this.settle(n);
@@ -229,12 +234,20 @@ export class Race {
 
   // A player crashed into traffic or made someone jump clear: nearby police give chase.
   offence(car, why) {
-    if (car.npc || car.busted > 0 || car.wrecked > 0 || this.state !== 'racing') return;
+    if (!this.police || car.npc || car.busted > 0 || car.wrecked > 0 || this.state !== 'racing') return;
     const fresh = car.wanted <= 0;
     car.wanted = CFG.wantedTime;
     for (const n of this.npcs) {
       if (!n.spec.police || n.wrecked > 0 || n.chase !== null) continue;
-      if (Math.hypot(n.x - car.x, n.z - car.z) < CFG.chaseRange) { n.chase = car.id; n.route = null; }
+      const d = Math.hypot(n.x - car.x, n.z - car.z);
+      if (d >= CFG.chaseRange) continue;
+      n.chase = car.id;
+      n.route = null;
+      // Far away: the nearest patrol is sent in, appearing on a street out of sight behind you.
+      if (d > 450) {
+        const spot = this.graph.spotNear(car.x, car.z, car.heading, 200, 380);
+        if (spot) Object.assign(n, { x: spot.x, z: spot.z, heading: Math.atan2(car.x - spot.x, -(car.z - spot.z)), vx: 0, vz: 0, speed: 0 });
+      }
     }
     if (fresh) this.events.push({ type: 'wanted', car: car.id, why });
   }
@@ -271,19 +284,43 @@ export class Race {
     }
     cop.replan = (cop.replan || 0) - dt;
     if (!cop.route || cop.replan <= 0) {
-      cop.route = this.graph.route(cop.x, cop.z, t.x, t.z);
+      cop.route = this.graph.pathBetween(cop.x, cop.z, t.x, t.z);
       cop.replan = 1.2;
     }
-    const r = cop.route, passed = () => r.length > 1 && (cop.x - r[0][0]) * (r[1][0] - r[0][0]) + (cop.z - r[0][1]) * (r[1][1] - r[0][1]) > 0;
-    while (r.length && (Math.hypot(r[0][0] - cop.x, r[0][1] - cop.z) < 9 || passed())) r.shift();
+    // Pure pursuit along the road line: aim a speed-dependent distance ahead, and slow for the bend beyond.
+    const r = cop.route, look = Math.min(28, Math.max(8, 6 + cop.speed * 0.6));
+    let near = 0, nd = Infinity;
+    r.forEach(([x, z], k) => { const dd = Math.hypot(x - cop.x, z - cop.z); if (dd < nd) { nd = dd; near = k; } });
+    const ahead = dist => {
+      let k = near, acc = 0;
+      while (k + 1 < r.length && acc < dist) { acc += Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]); k++; }
+      return r[k];
+    };
+    const direct = this.clearLine(cop.x, cop.z, t.x, t.z) || r.length < 2;
     const lead = Math.min(d / 25, 0.8);
-    let [ax, az] = this.clearLine(cop.x, cop.z, t.x, t.z) || !cop.route.length ? [t.x + t.vx * lead, t.z + t.vz * lead] : cop.route[0];
+    const [ax, az] = direct ? [t.x + t.vx * lead, t.z + t.vz * lead] : ahead(look);
     const diff = wrap(Math.atan2(ax - cop.x, -(az - cop.z)) - cop.heading);
+    let bend = Math.abs(diff);
+    if (!direct) {
+      const [fx2, fz2] = ahead(look * 2.5);
+      bend = Math.max(bend, Math.abs(wrap(Math.atan2(fx2 - cop.x, -(fz2 - cop.z)) - cop.heading)));
+    }
     const input = { steer: Math.max(-1, Math.min(1, diff * 2.5)), throttle: 1, brake: 0 };
-    const want = Math.abs(diff) > 1 ? 7 : Math.abs(diff) > 0.4 ? 13 : 40;
+    const want = bend > 1 ? 8 : bend > 0.5 ? 13 : bend > 0.25 ? 20 : 40;
     if (cop.speed > want + 2) { input.throttle = 0; input.brake = 1; }
-    cop.stuck = cop.speed < 1.5 && !cop.reversing ? (cop.stuck || 0) + dt : 0;
-    if (cop.stuck > 1) { cop.reversing = 1.2; cop.stuck = 0; }
+    cop.stuck = cop.speed < 1.5 && !(cop.reversing > 0) ? (cop.stuck || 0) + dt : 0;
+    if (cop.stuck > 1) { cop.reversing = 1.2; cop.stuck = 0; cop.stuckCount = (cop.stuckCount || 0) + 1; }
+    if (cop.speed > 5) cop.stuckCount = 0;
+    // Wedged off the road again and again: put it back on the street.
+    if (cop.stuckCount >= 3) {
+      const seg = this.graph.nearestSegment(cop.x, cop.z), [nx, nz] = r[Math.min(near + 2, r.length - 1)] || [t.x, t.z];
+      cop.x = seg.px; cop.z = seg.pz;
+      cop.heading = Math.atan2(nx - cop.x, -(nz - cop.z));
+      cop.vx = cop.vz = cop.speed = 0;
+      cop.stuckCount = 0;
+      cop.reversing = 0;
+      return;
+    }
     if (cop.reversing > 0) {
       cop.reversing -= dt;
       Object.assign(input, { throttle: 0, brake: 1, steer: -input.steer });

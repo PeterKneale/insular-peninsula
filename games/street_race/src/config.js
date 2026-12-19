@@ -55,7 +55,7 @@ export const CFG = {
   rightAfter: 2, // seconds on side or roof before the car is set back on its wheels
   wantedTime: 30, // seconds police keep chasing after the last offence
   catchDist: 6.5,
-  chaseRange: 700,
+  chaseRange: 1200,
   bustedTime: 3.5,
   scareSpeed: 7, // a person has to jump clear of a car faster than this to count as an offence
 

@@ -6,25 +6,24 @@ export const PLAYER_COLOURS = [0x2f7bff, 0xff3b30, 0x2fd36b, 0xffc21a];
 export const PLAYER_LAYERS = [1, 2, 3, 4];
 const TERRAIN_STEP = 2;
 
-export function buildWorld(scene3, data, ground, groundTex) {
+export function buildWorld(scene3, data, ground, tiles) {
   scene3.background = new THREE.Color(0x9cc6ec);
   scene3.fog = new THREE.Fog(0xb4d2ec, 160, 700);
   scene3.add(new THREE.HemisphereLight(0xdcecff, 0x55603f, 1.6));
   scene3.add(sunLight(data));
-  const land = terrain(data, ground, groundTex);
-  land.receiveShadow = true;
-  scene3.add(land, buildings(data));
+  scene3.add(terrain(data, ground, tiles), buildings(data));
   if (data.kerbs?.length) scene3.add(kerbs(data, ground));
   const treeView = new TreeView(data, ground);
   scene3.add(...treeView.meshes);
   return { trees: treeView };
 }
 
-// Late-afternoon summer sun from the west-north-west; one baked shadow map covers the whole map.
+// Late-afternoon summer sun from the west-north-west; one baked shadow map covers the race area.
 function sunLight(data) {
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
   const dir = new THREE.Vector3(-0.72, 0.64, -0.26).normalize();
-  const cx = data.width / 2, cz = data.depth / 2, half = Math.hypot(data.width, data.depth) / 2 + 20;
+  const [x0, z0, x1, z1] = data.detail_box || [0, 0, data.width, data.depth];
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, half = Math.hypot(x1 - x0, z1 - z0) / 2 + 20;
   sun.position.set(cx + dir.x * 800, dir.y * 800, cz + dir.z * 800);
   sun.target.position.set(cx, 0, cz);
   sun.castShadow = true;
@@ -38,21 +37,52 @@ function sunLight(data) {
   return g;
 }
 
-function terrain(data, ground, tex) {
-  const nx = Math.floor(data.width / TERRAIN_STEP) + 1, nz = Math.floor(data.depth / TERRAIN_STEP) + 1;
-  const pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2), idx = [];
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-    const x = Math.min(i * TERRAIN_STEP, data.width), z = Math.min(j * TERRAIN_STEP, data.depth), k = j * nx + i;
-    pos.set([x, ground.heightAt(x, z), z], k * 3);
-    uv.set([x / data.width, 1 - z / data.depth], k * 2);
-    if (i < nx - 1 && j < nz - 1) idx.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1);
+// One mesh per ground tile: finer near the race, with skirts hiding cracks where tiles of different detail meet.
+function terrain(data, ground, tiles) {
+  const g = new THREE.Group(), box = data.detail_box;
+  for (const t of tiles) {
+    const near = !box || (t.x < box[2] && t.x + t.w > box[0] && t.z < box[3] && t.z + t.h > box[1]);
+    const m = terrainTile(t, near ? TERRAIN_STEP : TERRAIN_STEP * 2, ground);
+    m.receiveShadow = true;
+    g.add(m);
   }
+  return g;
+}
+
+function terrainTile(t, step, ground) {
+  const nx = Math.ceil(t.w / step) + 1, nz = Math.ceil(t.h / step) + 1;
+  const pos = [], uv = [], nrm = [], idx = [];
+  const vert = (x, z, drop) => {
+    const h = ground.heightAt(x, z), n = new THREE.Vector3(ground.heightAt(x - 1, z) - ground.heightAt(x + 1, z), 2, ground.heightAt(x, z - 1) - ground.heightAt(x, z + 1)).normalize();
+    pos.push(x, h - drop, z);
+    uv.push((x - t.x) / t.w, 1 - (z - t.z) / t.h);
+    nrm.push(n.x, n.y, n.z);
+    return pos.length / 3 - 1;
+  };
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    vert(t.x + Math.min(i * step, t.w), t.z + Math.min(j * step, t.h), 0);
+    if (i < nx - 1 && j < nz - 1) {
+      const k = j * nx + i;
+      idx.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1);
+    }
+  }
+  const ring = [];
+  for (let i = 0; i < nx; i++) ring.push(i);
+  for (let j = 1; j < nz; j++) ring.push(j * nx + nx - 1);
+  for (let i = nx - 2; i >= 0; i--) ring.push((nz - 1) * nx + i);
+  for (let j = nz - 2; j > 0; j--) ring.push(j * nx);
+  const skirt = ring.map(k => vert(pos[k * 3], pos[k * 3 + 2], 1.5));
+  ring.forEach((k, n) => {
+    const a = k, b = ring[(n + 1) % ring.length], a2 = skirt[n], b2 = skirt[(n + 1) % ring.length];
+    idx.push(a, a2, b, b, a2, b2);
+  });
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setIndex(idx);
-  g.computeVertexNormals();
-  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex }));
+  g.computeBoundingSphere();
+  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: t.tex, side: THREE.DoubleSide }));
 }
 
 const PITCH = Math.tan(THREE.MathUtils.degToRad(22));
@@ -178,38 +208,65 @@ function kerbs(data, ground) {
 }
 
 // Instanced trees that can lean, shake and fall over.
+const TREE_CHUNK = 250;
+
+// Trees as instanced meshes per map chunk, so chunks out of view are skipped.
 class TreeView {
   constructor(data, ground) {
-    const n = data.trees.length;
-    this.trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.35, 1, 6).translate(0, 0.5, 0),
-      new THREE.MeshLambertMaterial({ color: 0x6b5643 }), n);
-    this.crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1),
-      new THREE.MeshLambertMaterial({ flatShading: true }), n);
-    for (const m of [this.trunk, this.crown]) {
-      m.castShadow = m.receiveShadow = true;
-      m.frustumCulled = false;
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.35, 1, 6).translate(0, 0.5, 0), crownGeo = new THREE.IcosahedronGeometry(1, 1);
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6b5643 }), crownMat = new THREE.MeshLambertMaterial({ flatShading: true });
+    const groups = new Map();
+    data.trees.forEach(([x, z], i) => {
+      const k = `${Math.floor(x / TREE_CHUNK)},${Math.floor(z / TREE_CHUNK)}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(i);
+    });
+    this.chunks = [];
+    this.loc = new Array(data.trees.length);
+    for (const list of groups.values()) {
+      const c = { trunk: new THREE.InstancedMesh(trunkGeo, trunkMat, list.length), crown: new THREE.InstancedMesh(crownGeo, crownMat, list.length), dirty: false };
+      for (const m of [c.trunk, c.crown]) m.castShadow = m.receiveShadow = true;
+      list.forEach((i, n) => { this.loc[i] = [c, n]; });
+      this.chunks.push(c);
     }
-    this.meshes = [this.trunk, this.crown];
-    const c = new THREE.Color();
+    this.meshes = this.chunks.flatMap(c => [c.trunk, c.crown]);
+    const col = new THREE.Color();
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     this.items = data.trees.map(([x, z, r, h], i) => {
-      this.crown.setColorAt(i, c.setHSL(0.24 + rnd() * 0.08, 0.3 + rnd() * 0.25, 0.22 + rnd() * 0.12));
+      const [c, n] = this.loc[i];
+      c.crown.setColorAt(n, col.setHSL(0.24 + rnd() * 0.08, 0.3 + rnd() * 0.25, 0.22 + rnd() * 0.12));
       const t = { x, y: ground.heightAt(x, z), z, r, h, yaw: rnd() * 6.28, lean: 0, axis: [1, 0], shake: 0, shakeAmp: 0, fall: 0, fallV: 0, falling: false };
       this.pose(i, t);
       return t;
     });
+    for (const c of this.chunks) {
+      c.trunk.computeBoundingSphere();
+      c.crown.computeBoundingSphere();
+      // Room for a tree falling out of its chunk.
+      c.crown.boundingSphere.radius += 20;
+      c.trunk.boundingSphere.radius += 20;
+    }
     this.active = new Set();
   }
 
   pose(i, t) {
+    const [c, n] = this.loc[i];
     const m = new THREE.Matrix4(), yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
     const wobble = t.shakeAmp * Math.exp(-3 * t.shake) * Math.sin(18 * t.shake);
     const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(t.axis[1], 0, -t.axis[0]), t.lean + t.fall + wobble);
     const q = tilt.clone().multiply(yaw), base = new THREE.Vector3(t.x, t.y, t.z);
-    this.trunk.setMatrixAt(i, m.compose(base, q, new THREE.Vector3(1, t.h * 0.55, 1)));
+    c.trunk.setMatrixAt(n, m.compose(base, q, new THREE.Vector3(1, t.h * 0.55, 1)));
     const top = new THREE.Vector3(0, t.h * 0.62, 0).applyQuaternion(tilt).add(base);
-    this.crown.setMatrixAt(i, m.compose(top, q, new THREE.Vector3(t.r, t.h * 0.33, t.r)));
+    c.crown.setMatrixAt(n, m.compose(top, q, new THREE.Vector3(t.r, t.h * 0.33, t.r)));
+    c.dirty = true;
+  }
+
+  flush() {
+    for (const c of this.chunks) if (c.dirty) {
+      c.trunk.instanceMatrix.needsUpdate = c.crown.instanceMatrix.needsUpdate = true;
+      c.dirty = false;
+    }
   }
 
   hit(i, dx, dz, impact, health) {
@@ -248,10 +305,7 @@ class TreeView {
       this.pose(i, t);
       if (!t.falling && t.shake > 1.5) this.active.delete(i);
     }
-    if (this.active.size || landed.length) {
-      this.trunk.instanceMatrix.needsUpdate = true;
-      this.crown.instanceMatrix.needsUpdate = true;
-    }
+    this.flush();
     return landed;
   }
 
@@ -261,8 +315,7 @@ class TreeView {
       this.pose(i, t);
     });
     this.active.clear();
-    this.trunk.instanceMatrix.needsUpdate = true;
-    this.crown.instanceMatrix.needsUpdate = true;
+    this.flush();
   }
 }
 
