@@ -155,6 +155,60 @@ function wallabyModel() {
   return { g, body, head, tail, legs };
 }
 
+// Snapping turtle: a ridged olive shell, a big hooked head and a jaw that snaps; faces -z.
+function turtleModel() {
+  const shellMat = lambert(0x4b4a2c), scute = lambert(0x3a3922), skin = lambert(0x5d5a43), under = lambert(0xb8a878), black = lambert(0x111111);
+  const g = new THREE.Group();
+  const shell = part(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), shellMat, 0, 0, 0);
+  shell.scale.set(0.24, 0.12, 0.3);
+  const plastron = part(new THREE.CylinderGeometry(1, 1, 0.03, 14), under, 0, 0, 0);
+  plastron.scale.set(0.22, 1, 0.28);
+  const keels = [-0.09, 0, 0.09].map(x => {
+    const k = part(new THREE.BoxGeometry(0.03, 0.03, 0.4), scute, x, x ? 0.09 : 0.115, 0);
+    k.rotation.z = -x * 2;
+    return k;
+  });
+  const head = new THREE.Group();
+  head.position.set(0, 0.03, -0.3);
+  const skull = part(new THREE.SphereGeometry(0.075, 10, 8), skin, 0, 0, -0.05);
+  skull.scale.set(1, 0.85, 1.3);
+  const beak = part(new THREE.ConeGeometry(0.03, 0.06, 6).rotateX(Math.PI * 0.75), scute, 0, -0.01, -0.15);
+  const jaw = part(new THREE.BoxGeometry(0.09, 0.02, 0.1), skin, 0, -0.045, -0.09);
+  for (const sx of [-1, 1]) head.add(part(new THREE.SphereGeometry(0.014, 6, 5), black, sx * 0.05, 0.03, -0.1));
+  head.add(skull, beak, jaw);
+  const legs = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => {
+    const l = part(new THREE.BoxGeometry(0.12, 0.03, 0.07), skin, sx * 0.21, -0.01, sz * 0.17);
+    l.rotation.y = sx * sz * 0.5;
+    return l;
+  });
+  const tail = part(new THREE.ConeGeometry(0.03, 0.2, 6).rotateX(Math.PI / 2), skin, 0, 0, 0.36);
+  g.add(shell, plastron, ...keels, head, ...legs, tail);
+  return { g, head, jaw, legs };
+}
+
+// Lily pads (with a notch) and some pink flowers, as two instanced meshes.
+function lilyPads(root, pads, ground) {
+  if (!pads?.length) return;
+  const padGeo = new THREE.CircleGeometry(1, 16, 0.35, Math.PI * 2 - 0.35).rotateX(-Math.PI / 2);
+  const padMesh = new THREE.InstancedMesh(padGeo, new THREE.MeshLambertMaterial({ color: 0x3f7a2e, side: THREE.DoubleSide }), pads.length);
+  const flowers = pads.filter(p => p[4]);
+  const petals = new THREE.ConeGeometry(0.12, 0.12, 7, 1, true).rotateX(Math.PI);
+  const flowerMesh = new THREE.InstancedMesh(petals, new THREE.MeshLambertMaterial({ color: 0xf29bc0, side: THREE.DoubleSide }), Math.max(1, flowers.length));
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  pads.forEach(([x, z, r, turn], i) => {
+    q.setFromAxisAngle(up, turn);
+    m.compose(new THREE.Vector3(x, ground.heightAt(x, z) + 0.02, z), q, new THREE.Vector3(r, 1, r));
+    padMesh.setMatrixAt(i, m);
+  });
+  flowers.forEach(([x, z, , turn], i) => {
+    q.setFromAxisAngle(up, turn);
+    m.compose(new THREE.Vector3(x + 0.1, ground.heightAt(x, z) + 0.1, z), q, new THREE.Vector3(1, 1, 1));
+    flowerMesh.setMatrixAt(i, m);
+  });
+  flowerMesh.count = flowers.length;
+  root.add(padMesh, flowerMesh);
+}
+
 // A mermaid sitting on a rock with her tail over the water; faces -z (toward the pool).
 function mermaidModel() {
   const skin = lambert(0xf1c7a3), hairMat = lambert(0xd9532b), scales = lambert(0x1fa39a), finMat = lambert(0x58d6c4);
@@ -416,6 +470,8 @@ export class Critters {
     this.wallabies = [];
     this.monster = null;
     this.mermaids = [];
+    this.turtles = [];
+    lilyPads(root, data.lilies, ground);
     this.sightings = [];
     for (const group of data.critters || []) {
       if (group.spots?.length) this.addWater(root, group);
@@ -446,6 +502,10 @@ export class Critters {
         this.wallabies.push({ ...m, spots: group.spots, x, z, heading: Math.random() * 6.28, t: Math.random() * 10, mode: 'graze', timer: Math.random() * 4, hop: 0, kind: 'wallaby' });
       } else if (group.kind === 'ski_jump' && !this.ski) {
         this.ski = new SkiShow(root, this.ground, group.spots[0]);
+      } else if (group.kind === 'turtle') {
+        const m = turtleModel();
+        root.add(m.g);
+        this.turtles.push({ ...m, spots: group.spots, x, z, heading: Math.random() * 6.28, t: Math.random() * 10, mode: 'swim', timer: 5 + Math.random() * 15, depth: 0, snap: 0, target: null, kind: 'turtle' });
       } else if (group.kind === 'mermaid') {
         const m = mermaidModel();
         root.add(m.g);
@@ -476,6 +536,7 @@ export class Critters {
     for (const w of this.wallabies) this.wallaby(w, dt, scare(w, 24), startled);
     if (this.monster) this.lakeMonster(this.monster, dt, cars);
     for (const m of this.mermaids) this.mermaid(m, dt, cars);
+    for (const t of this.turtles) this.turtle(t, dt, scare(t, 12));
     this.ski?.update(dt);
     for (const b of this.birds) {
       b.t += dt;
@@ -672,6 +733,39 @@ export class Critters {
     m.flipper.rotation.z = m.mode === 'up' ? Math.sin(m.t * 3) * 0.6 : 0;
     const blink = (m.t % 4) < 0.15 ? 0.15 : 1;
     for (const e of m.eyes) e.scale.y = blink;
+  }
+
+  // Paddles about with its shell just out of the water, snaps now and then, and dives from cars or to pop up elsewhere.
+  turtle(u, dt, near) {
+    u.t += dt;
+    u.timer -= dt;
+    if (near && u.mode === 'swim') { u.mode = 'dive'; u.timer = 6 + Math.random() * 6; }
+    if (u.mode === 'swim' && u.timer <= 0) { u.mode = 'dive'; u.timer = 4 + Math.random() * 8; }
+    if (u.mode === 'dive' && u.timer <= 0) {
+      const [sx, sz] = pick(u.spots);
+      if (Math.hypot(sx - u.x, sz - u.z) < 120) { u.x = sx; u.z = sz; }
+      u.mode = 'swim';
+      u.timer = 15 + Math.random() * 25;
+    }
+    u.depth += ((u.mode === 'dive' ? 1 : 0) - u.depth) * Math.min(1, dt * 1.5);
+    if (!u.target || Math.hypot(u.target[0] - u.x, u.target[1] - u.z) < 1) {
+      u.target = [u.x + (Math.random() - 0.5) * 20, u.z + (Math.random() - 0.5) * 20];
+      if (!waterAt(this.ground, ...u.target)) u.target = pick(u.spots);
+    }
+    turnTo(u, Math.atan2(u.target[0] - u.x, -(u.target[1] - u.z)), dt * 0.8);
+    const speed = u.mode === 'dive' ? 0.6 : 0.25;
+    const nx = u.x + Math.sin(u.heading) * speed * dt, nz = u.z - Math.cos(u.heading) * speed * dt;
+    if (waterAt(this.ground, nx, nz)) { u.x = nx; u.z = nz; } else u.target = pick(u.spots);
+    u.g.visible = u.depth < 0.95;
+    u.g.position.set(u.x, this.ground.heightAt(u.x, u.z) - 0.07 - u.depth * 0.9 + Math.sin(u.t * 1.7) * 0.01, u.z);
+    u.g.rotation.y = -u.heading;
+    if (u.snap <= 0 && Math.random() < dt / 7) u.snap = 0.5;
+    u.snap = Math.max(0, u.snap - dt);
+    const open = u.snap > 0 ? Math.max(0, Math.sin(u.snap / 0.5 * Math.PI * 2)) : 0;
+    u.jaw.rotation.x = open * 0.6;
+    u.head.position.z = -0.3 - open * 0.05;
+    u.head.position.y = 0.03 + open * 0.03;
+    u.legs.forEach((l, i) => { l.rotation.y = (i % 2 ? -1 : 1) * (0.5 + Math.sin(u.t * 3 + i * 1.6) * 0.35); });
   }
 
   // Flicks her tail; turns to wave at players who come close, and says hello once per visit.

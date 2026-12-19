@@ -223,7 +223,7 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "bus_lines": _bus_lines(area, c0, r0, W, H), "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "lilies": _lilies(dam_walls, surf, M), "bus_lines": _bus_lines(area, c0, r0, W, H), "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -328,6 +328,39 @@ def _dam_walls(area: Area, c0: int, r0: int, height, surf, solid, M) -> list[dic
         solid[inside & (solid == 0)] = 1
         out.append({"name": e["tags"].get("name"), "ring": [[round(x, 2), round(y, 2)] for x, y in ring[:-1]],
                     "crest": round(level + 1.5, 2), "base": round(lo - 2, 2)})
+    return out
+
+
+def _lilies(dam_walls: list[dict], surf, M) -> list[list[float]]:
+    """Lily pads `[x, z, radius, turn, flower]` on the water by one end of each `[[lilies]]` dam wall."""
+    path = ROOT / "landmarks.toml"
+    cfgs = tomllib.loads(path.read_text()).get("lilies", []) if path.exists() else []
+    H, W = surf.shape
+    rng = random.Random(7)
+    out = []
+    for cfg in cfgs:
+        dam = next((d for d in dam_walls if d["name"] == cfg["dam"]), None)
+        if not dam:
+            continue
+        ring = dam["ring"]
+        ex, ey = min(ring, key=lambda p: p[1]) if cfg.get("end", "north") == "north" else max(ring, key=lambda p: p[1])
+        reach, width = cfg.get("reach", 45), cfg.get("width", 18)
+        pads, tries = [], 0
+        while len(pads) < cfg.get("count", 90) and tries < 20000:
+            tries += 1
+            x, y = ex + rng.uniform(-reach, reach), ey + rng.uniform(-reach, reach)
+            if not (0 <= x < W and 0 <= y < H) or surf[int(y), int(x)] != M["water"] or math.dist((x, y), (ex, ey)) > reach:
+                continue
+            if min(_seg_nearest(ring + ring[:1], x, y)[0], math.dist((x, y), (ex, ey))) > width:
+                continue
+            # Keep a metre off the shore so pads don't poke onto the bank.
+            if any(surf[int(y + dy), int(x + dx)] != M["water"] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if 0 <= int(y + dy) < H and 0 <= int(x + dx) < W):
+                continue
+            r = rng.uniform(0.25, 0.6)
+            if any(math.dist((x, y), (p[0], p[1])) < r + p[2] for p in pads):
+                continue
+            pads.append([round(x, 2), round(y, 2), round(r, 2), round(rng.uniform(0, 6.28), 2), int(rng.random() < 0.18)])
+        out += pads
     return out
 
 
@@ -782,6 +815,7 @@ def _wildlife_spots(kind: str, line, within: float, surf, solid, M, most: int = 
         "duck": lambda: water & _near(land, 25) & ~_near(land, 4),
         "water_dragon": lambda: land & _near(water, 2) & (solid[y0:y1, x0:x1] == 0) & (surf[y0:y1, x0:x1] != M["asphalt"]),
         "lake_monster": lambda: water & ~_near(land, 45),
+        "turtle": lambda: water & _near(land, 30) & ~_near(land, 3),
         "wallaby": lambda: np.isin(surf[y0:y1, x0:x1], [M[n] for n in ("forest_floor", "scrub", "grass")]) & ~_near(water, 4)
                            & (solid[y0:y1, x0:x1] == 0) & ~_near(surf[y0:y1, x0:x1] == M["asphalt"], 3),
     }[kind]() & near_road

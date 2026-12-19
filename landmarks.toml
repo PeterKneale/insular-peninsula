@@ -127,3 +127,16 @@ outside = true
 kind = "mermaid"
 water_osm_way = 724653618  # Mermaid Pool
 facing_road = "King Street"
+
+[[critters]]
+kind = "turtle"
+near_osm_way = 23051518  # Manly Dam park road
+within = 350
+count = 10
+
+[[lilies]]
+dam = "Manly Dam"
+end = "north"
+reach = 45
+width = 18
+count = 90

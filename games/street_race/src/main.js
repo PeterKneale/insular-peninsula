@@ -421,9 +421,18 @@ function say(k, line, who, pitch) {
   u.voice = voices.find(v => v.lang === 'en-AU') || voices.find(v => v.lang.startsWith('en')) || null;
   u.rate = 1.05;
   u.pitch = pitch;
-  synth.cancel();
-  synth.speak(u);
+  u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') console.warn('speech:', e.error); };
+  // Chrome drops speech whose utterance is garbage-collected, and a speak() right after cancel(); a stuck queue needs resume().
+  speaking = u;
+  const busy = synth.speaking || synth.pending;
+  if (busy) synth.cancel();
+  synth.resume();
+  setTimeout(() => { if (speaking === u) synth.speak(u); }, busy ? 60 : 0);
 }
+let speaking = null;
+window.speechSynthesis?.getVoices();
+addEventListener('pointerdown', () => window.speechSynthesis?.resume());
+addEventListener('keydown', () => window.speechSynthesis?.resume());
 
 function handleEvents(events) {
   for (const e of events) {
