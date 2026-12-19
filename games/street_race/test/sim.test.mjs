@@ -325,4 +325,16 @@ const aimAt = (car, t, back) => {
   check('police go back to patrolling', cops.every(c => c.chase === null));
 }
 
+{
+  // One player: a single car, still racing traffic and police.
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.reset(['sports']);
+  const ev = run(race, [{ throttle: 1 }], CFG.countdown + 3);
+  const car = race.cars[0];
+  check('one player mode races a single car', race.cars.length === 1 && car.spec.id === 'sports' && car.speed > 5 && race.placeOf(car) === 1 && ev.some(e => e.type === 'go'),
+    `${car.speed.toFixed(1)} m/s`);
+  race.reset(['sedan', 'van']);
+  check('two players again after a solo race', race.cars.length === 2);
+}
+
 process.exit(failed ? 1 : 0);

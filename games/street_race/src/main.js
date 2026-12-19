@@ -55,7 +55,16 @@ const particles = new Particles(scene3);
 const skids = new SkidMarks(scene3);
 const npcModels = new Map();
 const carById = id => (id < 100 ? race.cars[id] : race.npcs.find(n => n.id === id));
-const nearestSeat = (x, z) => { const d = race.cars.map(c => Math.hypot(c.x - x, c.z - z)); return d[0] < d[1] ? 0 : 1; };
+const nearestSeat = (x, z) => { const d = race.cars.map(c => Math.hypot(c.x - x, c.z - z)); return d.length < 2 || d[0] <= d[1] ? 0 : 1; };
+const rumble = (i, ...a) => (players === 1 ? [0, 1].forEach(k => controls.rumble(k, ...a)) : controls.rumble(i, ...a));
+// A solo player can drive with either controller or either set of keys.
+const merge = (a, b) => {
+  const s = { ...a, name: a.name || b.name };
+  for (const k of ['throttle', 'brake']) s[k] = Math.max(a[k], b[k]);
+  s.steer = a.steer || b.steer;
+  for (const k of ['handbrake', 'boost', 'reset', 'horn', 'start', 'view', 'a']) s[k] = a[k] || b[k];
+  return s;
+};
 
 function syncNpcModels() {
   const live = new Set();
@@ -202,7 +211,9 @@ watchWorld();
 
 let paused = false;
 let selecting = true;
+let players = 2;
 const picks = [1, 1];
+let soloPick = 1;
 const ready = [false, false];
 const selPrev = [0, 0];
 let last = performance.now();
@@ -214,8 +225,15 @@ const flashUntil = [0, 0];
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  const inputs = controls.poll();
+  const raw = controls.poll();
+  const inputs = players === 1 && !selecting ? [merge(raw[0], raw[1])] : raw;
   handleMeta(inputs);
+  document.body.classList.toggle('solo', players === 1 && !selecting);
+  sound.setSolo(players === 1 && !selecting);
+  if (players === 1 && !selecting) {
+    sound.update(1, 0, 0, false);
+    sound.skid(1, 0);
+  }
 
   if (!paused && !selecting) {
     acc += dt;
@@ -243,6 +261,7 @@ function frame(now) {
       for (const side of [-0.5, 0.5]) particles.emit(car.x - fx * 2.3 + rx * side, car.y + 0.45, car.z - fz * 2.3 + rz * side, 'fire');
     }
   });
+  models.forEach((m, i) => { m.group.visible = i < race.cars.length; });
   course3d.update(race.cars);
   syncNpcModels();
   const trucks = race.npcs.filter(n => (n.spec.siren || n.chase != null) && n.wrecked <= 0);
@@ -262,11 +281,11 @@ function frame(now) {
   handleEvents(race.events.splice(seen));
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
     const d = race.cars.map(c => Math.hypot(c.x - b.x, c.z - b.z));
-    sound.squawk(d[0] < d[1] ? 0 : 1);
+    sound.squawk(nearestSeat(b.x, b.z));
   }
   for (const i of treeView?.update(paused ? 0 : dt) || []) {
-    const t = race.trees[i], d = race.cars.map(c => Math.hypot(c.x - t.x, c.z - t.z));
-    sound.crash(d[0] < d[1] ? 0 : 1, 9);
+    const t = race.trees[i];
+    sound.crash(nearestSeat(t.x, t.z), 9);
     const [dx, dz] = fallDirs.get(i) || [0, 0], px = t.x + dx * 6, pz = t.z + dz * 6;
     for (let k = 0; k < 10; k++) particles.emit(px, ground.heightAt(px, pz) + 0.5, pz, 'dust');
     renderer.shadowMap.needsUpdate = true;
@@ -298,14 +317,17 @@ function handleSelect(inputs) {
       sound.tone(i, 330 + picks[i] * 60, 0.06, 'square', 0.06);
     }
     selPrev[i] = dir;
-    if ((s.a || s.start) && !ready[i]) {
+    if ((s.a || s.start) && ready[i] && !ready[1 - i]) {
+      players = 1;
+      soloPick = picks[i];
+    } else if ((s.a || s.start) && !ready[i]) {
       ready[i] = true;
       sound.checkpoint(i);
     } else if (s.horn && ready[i]) {
       ready[i] = false;
     }
   });
-  if (ready.every(Boolean)) {
+  if (ready.every(Boolean) || players === 1) {
     selecting = false;
     restart();
   }
@@ -313,12 +335,13 @@ function handleSelect(inputs) {
 
 function backToSelect() {
   selecting = true;
+  players = 2;
   ready.fill(false);
   restart();
 }
 
 function restart() {
-  race.reset(picks.map(p => CARS[p].id));
+  race.reset(players === 1 ? [CARS[soloPick].id] : picks.map(p => CARS[p].id));
   skids.clear();
   treeView?.reset();
   fallDirs.clear();
@@ -334,15 +357,15 @@ function handleEvents(events) {
       const car = carById(e.car), [fx, fz] = fwd(car.heading);
       const seat = e.npc ? nearestSeat(car.x, car.z) : e.car;
       sound.crash(seat, e.npc ? e.impact * 0.6 : e.impact);
-      if (!e.npc) controls.rumble(e.car, e.impact / 15, 180);
+      if (!e.npc) rumble(e.car, e.impact / 15, 180);
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
     } else if (e.type === 'wanted') {
       flash(e.car, e.why === 'people' ? 'POLICE! Mind the people' : 'POLICE!', '#4da3ff');
       sound.tone(e.car, 520, 0.25, 'square', 0.08);
-      controls.rumble(e.car, 0.5, 300);
+      rumble(e.car, 0.5, 300);
     } else if (e.type === 'busted') {
       sound.tone(e.car, 180, 0.5, 'sawtooth', 0.1);
-      controls.rumble(e.car, 0.8, 500);
+      rumble(e.car, 0.8, 500);
     } else if (e.type === 'escaped') {
       flash(e.car, 'GOT AWAY!', '#7dff8a');
     } else if (e.type === 'treehit' || e.type === 'treefall') {
@@ -352,7 +375,7 @@ function handleEvents(events) {
       const [dx, dz] = e.type === 'treefall' ? [e.dx, e.dz] : s > 0.5 ? [car.vx / s, car.vz / s] : [hx, hz];
       for (let k = 0; k < (e.type === 'treefall' ? 24 : 10); k++) particles.emit(t.x, y + 4 + Math.random() * 4, t.z, 'leaf');
       sound.crash(seat, e.impact * 0.7);
-      if (e.car < 100) controls.rumble(e.car, e.impact / 15, 200);
+      if (e.car < 100) rumble(e.car, e.impact / 15, 200);
       if (e.type === 'treefall') {
         fallDirs.set(e.tree, [dx, dz]);
         treeView?.fell(e.tree, dx, dz);
@@ -363,25 +386,25 @@ function handleEvents(events) {
     } else if (e.type === 'land') {
       const car = race.cars[e.car];
       sound.crash(e.car, Math.min(12, e.impact * 2));
-      controls.rumble(e.car, Math.min(1, e.impact / 8), 160);
+      rumble(e.car, Math.min(1, e.impact / 8), 160);
       for (let k = 0; k < 8; k++) particles.emit(car.x, car.y + 0.3, car.z, 'dust');
     } else if (e.type === 'roll') {
       const car = race.cars[e.car];
       sound.crash(e.car, 10 + e.impact * 2);
-      controls.rumble(e.car, 1, 300);
+      rumble(e.car, 1, 300);
       for (let k = 0; k < 12; k++) particles.emit(car.x, car.y + 0.6, car.z, k % 2 ? 'spark' : 'dust');
       flash(e.car, 'ROLLED!', '#ff9a3d');
     } else if (e.type === 'righted') {
       sound.tone(e.car, 220, 0.12, 'square', 0.06);
     } else if (e.type === 'boost') {
       sound.boost(e.car);
-      controls.rumble(e.car, 0.45, 400);
+      rumble(e.car, 0.45, 400);
       flash(e.car, 'BOOST!', '#5fd8ff');
     } else if (e.type === 'bump') {
       const [a, b] = e.cars.map(carById);
       for (const id of e.cars) if (id < 100) {
         sound.crash(id, e.impact);
-        controls.rumble(id, e.impact / 12, 220);
+        rumble(id, e.impact / 12, 220);
         flash(id, 'BUMP!', '#ffd84a');
       }
       for (let k = 0; k < 14; k++) particles.emit((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.8, (a.z + b.z) / 2, 'spark');
@@ -390,13 +413,13 @@ function handleEvents(events) {
       sound.wreck(nearestSeat(n.x, n.z));
     } else if (e.type === 'wreck') {
       sound.wreck(e.car);
-      controls.rumble(e.car, 1, 600);
+      rumble(e.car, 1, 600);
       flash(e.car, 'WRECKED!', '#ff5040');
     } else if (e.type === 'checkpoint' && !race.cars[e.car].finishTime) {
       sound.checkpoint(e.car);
     } else if (e.type === 'finish') {
       if (race.winner === e.car) sound.fanfare();
-      flash(e.car, race.winner === e.car ? 'WINNER!' : 'FINISHED', '#7dff8a');
+      flash(e.car, race.winner === e.car && race.cars.length > 1 ? 'WINNER!' : 'FINISHED', '#7dff8a');
     } else if (e.type === 'respawn') {
       snap[e.car] = true;
     }
@@ -440,6 +463,7 @@ function render(dt) {
     canvas.style.height = h + 'px';
   }
   renderer.setScissorTest(true);
+  const vw = w / race.cars.length;
   race.cars.forEach((car, i) => {
     const cam = cameras[i], [fx, fz] = fwd(car.heading);
     if (selecting) {
@@ -447,10 +471,10 @@ function render(dt) {
       cam.position.set(car.x + Math.sin(a) * 7, car.y + 2.4, car.z + Math.cos(a) * 7);
       cam.lookAt(car.x, car.y + 0.9, car.z);
       cam.fov = 55;
-      cam.aspect = (w / 2) / h;
+      cam.aspect = vw / h;
       cam.updateProjectionMatrix();
-      renderer.setViewport(i * w / 2, 0, w / 2, h);
-      renderer.setScissor(i * w / 2, 0, w / 2, h);
+      renderer.setViewport(i * vw, 0, vw, h);
+      renderer.setScissor(i * vw, 0, vw, h);
       renderer.render(scene3, cam);
       snap[i] = true;
       return;
@@ -461,11 +485,11 @@ function render(dt) {
     if (snap[i]) cam.position.copy(want);
     else cam.position.lerp(want, 1 - Math.exp(-dt * 5));
     cam.lookAt(car.x + fx * 5, car.y + 1.4, car.z + fz * 5);
-    cam.aspect = (w / 2) / h;
+    cam.aspect = vw / h;
     cam.fov += ((car.boosting > 0 ? 80 : 68) - cam.fov) * (1 - Math.exp(-dt * 4));
     cam.updateProjectionMatrix();
-    renderer.setViewport(i * w / 2, 0, w / 2, h);
-    renderer.setScissor(i * w / 2, 0, w / 2, h);
+    renderer.setViewport(i * vw, 0, vw, h);
+    renderer.setScissor(i * vw, 0, vw, h);
     renderer.render(scene3, cam);
     snap[i] = false;
   });
@@ -529,7 +553,7 @@ function updateHud(i, car, input) {
   const street = streets(car.x, car.z);
   if (street) hud.lastStreet = street;
   hud.street.textContent = hud.lastStreet || '';
-  hud.place.textContent = car.finishTime !== null ? (race.winner === i ? '1st' : '2nd') : race.placeOf(car) === 1 ? '1st' : '2nd';
+  hud.place.textContent = race.cars.length === 1 ? '' : car.finishTime !== null ? (race.winner === i ? '1st' : '2nd') : race.placeOf(car) === 1 ? '1st' : '2nd';
   hud.speed.innerHTML = `${Math.round(car.speed * 3.6)} <small>km/h</small>`;
   hud.bar.style.width = `${car.health}%`;
   hud.bar.style.background = car.health > 60 ? '#3ddc6a' : car.health > 30 ? '#ffc93d' : '#ff4b3d';
@@ -619,12 +643,15 @@ function updateCentre(inputs) {
   let html = '';
   if (selecting) {
     html = '<span style="font-size:52px">Choose your car</span>';
+    if (ready.some(Boolean) && !ready.every(Boolean)) html += '<small>Other player: lock in to join · or press A again to race solo</small>';
   } else if (race.state === 'countdown') {
     const n = Math.ceil(race.countdown);
     html = n > 0 ? `${n}<small>Race the route back to the start line. Bump your rival, mind the houses.</small>` : '';
   } else if (race.clock < 1 && race.state === 'racing') {
     if (lastBeep !== 'go') { sound.beep(true); lastBeep = 'go'; }
     html = 'GO!';
+  } else if (race.state === 'over' && race.cars.length === 1) {
+    html = `Finished!<small>${fmt(race.cars[0].finishTime)} · press A or Menu to race again</small>`;
   } else if (race.state === 'over') {
     const w = race.winner;
     html = `<span style="color:${CSS_COLOURS[w]}">${NAMES[w]} wins!</span><small>${fmt(race.cars[w].finishTime)} · press A or Menu to race again</small>`;
@@ -633,7 +660,7 @@ function updateCentre(inputs) {
   }
   if (sound.blocked) html += '<small style="font-size:14px">Click or press a key to turn on sound</small>';
   const pads = inputs.filter(s => s.name).length;
-  if (pads < 2 && race.state === 'countdown') html += `<small style="font-size:15px">${pads} controller${pads === 1 ? '' : 's'} found: press a button on each Xbox controller to connect it</small>`;
+  if (pads < race.cars.length && race.state === 'countdown') html += `<small style="font-size:15px">${pads} controller${pads === 1 ? '' : 's'} found: press a button on each Xbox controller to connect it</small>`;
   if (centre.innerHTML !== html) centre.innerHTML = html;
 }
 

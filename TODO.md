@@ -1,11 +1,11 @@
 # Street Race todo
 
 ## Doing
-- [ ] Better 3D models for the fire truck and school bus; buses in Sydney's blue and white
+- [ ] Better 3D models for the fire truck and school bus; buses in the Sydney white-and-two-blues scheme (colours only, no Transport for NSW logos)
 
 ## Next
 - [ ] People notice cars coming from further away and run out of the way, not just a last-second jump
-- [ ] A yellow B-Line style bus running up and down Condamine Street
+- [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] Optional third and fourth players (four-way split screen)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
@@ -21,6 +21,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] One player mode: lock in, then press A again to race solo in full screen with any controller or keys
 - [x] Home icon over the start / finish and on the minimap
 - [x] School fence along the street front with an open gate (solid to cars; drive through the gate)
 - [x] Keyboard and controller help only on the car selection screen

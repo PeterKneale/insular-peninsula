@@ -302,6 +302,7 @@ export function buildCourse3d(scene3, race, ground) {
   });
   return {
     update(cars) {
+      beacons.forEach((b, i) => { b.visible = i < cars.length; });
       cars.forEach((car, i) => {
         const cp = cps[Math.min(car.next, cps.length - 1)];
         beacons[i].visible = car.finishTime === null;
