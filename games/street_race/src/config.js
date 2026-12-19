@@ -60,6 +60,7 @@ export const CFG = {
   scareSpeed: 7, // a person has to jump clear of a car faster than this to count as an offence
 
   wreckTime: 5,
+  kerbHop: 1.6, // m/s upward kick from driving over a median kerb
   resetFreeze: 1.2,
   startAlong: 25, // metres into the drive path where the start line sits
   checkpointSpacing: 110,

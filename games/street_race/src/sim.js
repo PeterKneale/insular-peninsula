@@ -47,8 +47,15 @@ export class Ground {
     return this.inside(x, z) && this.materials[this.surface[Math.floor(z) * this.W + Math.floor(x)]] === 'asphalt';
   }
 
+  // Road medians (solid value 4) are low kerbs you can drive over.
   blocked(x, z) {
-    return !this.inside(x, z) || this.solid[Math.floor(z) * this.W + Math.floor(x)] !== 0;
+    if (!this.inside(x, z)) return true;
+    const s = this.solid[Math.floor(z) * this.W + Math.floor(x)];
+    return s !== 0 && s !== 4;
+  }
+
+  kerbAt(x, z) {
+    return this.inside(x, z) && this.solid[Math.floor(z) * this.W + Math.floor(x)] === 4;
   }
 }
 
@@ -489,6 +496,14 @@ export class Race {
     const terrainVy = car.groundY === undefined ? 0 : Math.max(-cap, Math.min(cap, (gy - car.groundY) / dt));
     if (car.groundY === undefined) car.y = gy;
     car.groundY = gy;
+    car.kerbT = Math.max(0, (car.kerbT || 0) - dt);
+    if (car.kerbT <= 0 && car.y <= gy + 0.05 && Math.hypot(car.vx, car.vz) > 3 && this.ground.kerbAt(car.x, car.z)) {
+      car.vy += CFG.kerbHop;
+      car.vx *= 0.96;
+      car.vz *= 0.96;
+      car.kerbT = 0.35;
+      this.events.push({ type: 'kerb', car: car.id });
+    }
     car.vy -= CFG.gravity * dt;
     car.y += car.vy * dt;
     if (car.y <= gy) {

@@ -460,6 +460,8 @@ function handleEvents(events) {
       } else {
         treeView?.hit(e.tree, dx, dz, e.impact, e.health);
       }
+    } else if (e.type === 'kerb') {
+      sound.tone(e.car, 70, 0.1, 'square', 0.2);
     } else if (e.type === 'land') {
       const car = race.cars[e.car];
       sound.crash(e.car, Math.min(12, e.impact * 2));

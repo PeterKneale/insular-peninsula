@@ -401,4 +401,16 @@ check('crashing into traffic sends police after you', ev2.some(e => e.type === '
   check('the B1 stops at a B-Line stop', stopped);
 }
 
+{
+  // The Condamine Street median is a kerb: you can drive over it with a bump.
+  const race = fresh(), car = race.cars[0];
+  const m = scene.medians.find(l => l.length > 20), [mx, mz] = m[Math.floor(m.length / 2)], [nx, nz] = m[Math.floor(m.length / 2) + 1];
+  const h = Math.atan2(nx - mx, -(nz - mz)) + Math.PI / 2, [fx, fz] = fwd(h);
+  car.place(mx - fx * 8, mz - fz * 8, h);
+  car.vx = fx * 12; car.vz = fz * 12;
+  const ev = run(race, [{ throttle: 0.5 }, {}], 1.5);
+  const past = (car.x - mx) * fx + (car.z - mz) * fz;
+  check('you can drive over a road median', past > 4 && ev.some(e => e.type === 'kerb' && e.car === 0), `${past.toFixed(1)} m past it`);
+}
+
 process.exit(failed ? 1 : 0);
