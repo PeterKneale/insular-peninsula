@@ -37,3 +37,10 @@ uv run mapkit all       # index photos, download OSM and elevation, build the wo
 ```
 
 The area is set in `area.toml`. Output goes to `data/world/<name>/` (format: `docs/world-format.md`, plan: `docs/game-map-plan.md`).
+
+## Street Race (`games/street_race/`)
+
+A split-screen three.js car race on the real streets, for up to four players with Xbox controllers or the keyboard. Play it at https://peterkneale.github.io/map-maker/.
+
+- `mapkit play` runs it locally from your own map; `mapkit gamedata --public` then `mapkit site` build the shareable copy in `data/site/` (no home, drive or photo-derived data).
+- Private settings stay out of git: `area.local.toml` (the map centre and `public_trim`) and `landmarks.local.toml` (personal landmarks).
