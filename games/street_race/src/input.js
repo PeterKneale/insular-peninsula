@@ -17,6 +17,9 @@ export class Controls {
     this.pads = [null, null, null, null];
     addEventListener('keydown', e => { this.keys.add(e.code); if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
     addEventListener('keyup', e => this.keys.delete(e.code));
+    // A key released while the page is in the background never sends keyup.
+    addEventListener('blur', () => this.keys.clear());
+    document.addEventListener('visibilitychange', () => this.keys.clear());
   }
 
   poll() {
@@ -32,7 +35,7 @@ export class Controls {
     const keys = {
       throttle: on(k.up) ? 1 : 0, brake: on(k.down) ? 1 : 0, steer: (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0),
       handbrake: on(k.handbrake), resetHeld: on(k.reset), hornHeld: on(k.horn),
-      boost: on(k.boost),
+      boostHeld: on(k.boost),
       startHeld: on(k.start) || (seat < 2 && on('Enter')), viewHeld: seat < 2 && on('Tab'), aHeld: on(k.handbrake) || on(k.start) || (seat < 2 && on('Enter')),
       name: null,
     };
@@ -43,14 +46,14 @@ export class Controls {
         throttle: value(b[BTN.RT]), brake: value(b[BTN.LT]), steer: dead(ax[0] || 0),
         handbrake: value(b[BTN.A]) > 0.5 || value(b[BTN.RB]) > 0.5,
         resetHeld: value(b[BTN.Y]) > 0.5, hornHeld: value(b[BTN.B]) > 0.5,
-        boost: value(b[BTN.X]) > 0.5,
+        boostHeld: value(b[BTN.X]) > 0.5,
         startHeld: value(b[BTN.MENU]) > 0.5, viewHeld: value(b[BTN.VIEW]) > 0.5, aHeld: value(b[BTN.A]) > 0.5,
         name: g.id.replace(/\(.*?\)/g, '').trim() || 'Controller',
       };
       // The keyboard still drives this seat alongside its controller.
       for (const f of ['throttle', 'brake']) s[f] = Math.max(s[f], keys[f]);
       if (keys.steer) s.steer = keys.steer;
-      for (const f of ['handbrake', 'resetHeld', 'hornHeld', 'boost', 'startHeld', 'viewHeld', 'aHeld']) s[f] ||= keys[f];
+      for (const f of ['handbrake', 'resetHeld', 'hornHeld', 'boostHeld', 'startHeld', 'viewHeld', 'aHeld']) s[f] ||= keys[f];
     }
     const p = this.prev[seat];
     s.reset = s.resetHeld && !p.resetHeld;
@@ -58,6 +61,7 @@ export class Controls {
     s.view = s.viewHeld && !p.viewHeld;
     s.a = s.aHeld && !p.aHeld;
     s.horn = s.hornHeld && !p.hornHeld;
+    s.boost = s.boostHeld && !p.boostHeld;
     this.prev[seat] = s;
     return s;
   }

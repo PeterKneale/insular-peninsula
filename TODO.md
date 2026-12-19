@@ -1,10 +1,9 @@
 # Street Race todo
 
 ## Doing
-- [ ] BUG: player 2's boost fires without pressing anything
+- [ ] Swap It and the Four Brothers cafe on Condamine St
 
 ## Next
-- [ ] Swap It and the Four Brothers cafe on Condamine St
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
 - [ ] A sign for the UNSW Water Research Laboratory
@@ -21,6 +20,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] BUG: player 2's boost firing by itself: boost now fires on the press (not while held) and stuck keys are cleared when the window loses focus
 - [x] The Condamine St median is a kerb you can drive over with a bump
 - [x] A yellow B1 double-decker that runs up and down Condamine St in the kerb lane and stops at the B-Line stops from OpenStreetMap
 - [x] The Manly Dam wall: concrete, from OpenStreetMap, its crest just above the water with railings, and solid
