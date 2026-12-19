@@ -1,7 +1,6 @@
 # Street Race todo
 
 ## Doing
-- [ ] Better 3D models for the fire truck and school bus; buses in the Sydney white-and-two-blues scheme (colours only, no Transport for NSW logos)
 
 ## Next
 - [ ] People notice cars coming from further away and run out of the way, not just a last-second jump
@@ -21,6 +20,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Detailed school bus (Sydney white, navy and sky blue, kerb-side door, destination sign) and fire truck (lockers, chequer band, chevrons, ladder, tandem axle)
 - [x] One player mode: lock in, then press A again to race solo in full screen with any controller or keys
 - [x] Home icon over the start / finish and on the minimap
 - [x] School fence along the street front with an open gate (solid to cars; drive through the gate)

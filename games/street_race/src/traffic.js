@@ -209,7 +209,7 @@ function heapPop(h) {
   return top;
 }
 
-const SPECIAL_COLOURS = { bus: 0xf2c21b, firetruck: 0xc8102e, police: 0xf4f6f8 };
+const SPECIAL_COLOURS = { bus: 0xf4f6f8, firetruck: 0xc8102e, police: 0xf4f6f8 };
 
 export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types) {
   const edges = [];

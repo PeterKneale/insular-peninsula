@@ -418,16 +418,69 @@ const CAR_SHAPES = {
     [1.92, 0.18, 4.22, 0, 0.66, 0, 'blue'], [0.04, 0.3, 1.5, -0.97, 0.66, 0.1, 'policeSign'], [0.04, 0.3, 1.5, 0.97, 0.66, 0.1, 'policeSign'],
     [1.25, 0.1, 0.32, 0, 1.42, 0.2, 'dark'], [0.58, 0.14, 0.3, -0.31, 1.53, 0.2, 'flashR'], [0.58, 0.14, 0.3, 0.31, 1.53, 0.2, 'flashB'],
     [1.6, 0.12, 0.06, 0, 0.62, -2.12, 'chrome'], [1.7, 0.3, 0.1, 0, 0.55, -2.16, 'dark']],
-  bus: [[2.5, 2.7, 11, 0, 1.75, 0, 'body'], [2.54, 0.85, 8.6, 0, 2.35, 0.8, 'glass'], [2.3, 1.1, 0.06, 0, 2.2, -5.52, 'glass'],
-    [2.4, 0.08, 10.6, 0, 3.14, 0, 'stripe'], [2.52, 0.3, 11.02, 0, 0.55, 0, 'dark'], [1.6, 0.4, 0.04, 0, 2.95, -5.53, 'busSign'],
-    [1.6, 0.4, 0.04, 0, 2.95, 5.53, 'busSign'], [0.25, 0.18, 0.08, -1.0, 3.0, -5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 3.0, -5.55, 'flashA'],
-    [0.25, 0.18, 0.08, -1.0, 3.0, 5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 3.0, 5.55, 'flashA']],
-  firetruck: [[2.5, 2.3, 2.6, 0, 1.55, -3.2, 'body'], [2.3, 0.9, 0.06, 0, 2.0, -4.52, 'glass'], [2.54, 0.7, 1.6, 0, 2.05, -3.3, 'glass'],
-    [2.5, 2.2, 6.2, 0, 1.5, 1.35, 'body'], [2.54, 0.14, 6.2, 0, 1.0, 1.35, 'stripe'], [2.54, 0.14, 2.6, 0, 1.0, -3.2, 'stripe'],
-    [0.08, 0.08, 7.6, -0.45, 2.75, 0.9, 'chrome'], [0.08, 0.08, 7.6, 0.45, 2.75, 0.9, 'chrome'],
-    ...Array.from({ length: 10 }, (_, i) => [0.9, 0.05, 0.05, 0, 2.75, -2.7 + i * 0.8, 'chrome']),
-    [0.9, 0.16, 0.32, -0.55, 2.8, -3.6, 'flashR'], [0.9, 0.16, 0.32, 0.55, 2.8, -3.6, 'flashB'], [2.4, 0.3, 0.1, 0, 0.6, -4.55, 'chrome']],
+  // Sydney route-bus scheme: white with a navy skirt and a sky-blue band; door on the kerb (left) side.
+  bus: [[2.5, 2.6, 11, 0, 1.75, 0, 'body'], [2.52, 0.7, 11.02, 0, 0.8, 0, 'navy'], [2.53, 0.14, 11.03, 0, 1.25, 0, 'sky'],
+    [2.54, 0.95, 8.6, 0, 2.3, 0.95, 'glass'], [2.3, 1.45, 0.06, 0, 2.08, -5.52, 'glass'], [2.2, 0.8, 0.06, 0, 2.35, 5.52, 'glass'],
+    [1.9, 0.3, 0.07, 0, 2.9, -5.53, 'dest'], [0.05, 2.05, 1.1, -1.26, 1.5, -4.55, 'glass'], [0.06, 2.1, 0.08, -1.27, 1.5, -5.1, 'dark'],
+    [1.6, 0.4, 0.04, 0, 1.05, -5.53, 'busSign'], [1.6, 0.4, 0.04, 0, 2.95, 5.53, 'busSign'],
+    [1.8, 0.28, 2.6, 0, 3.19, 1.2, 'body'], [2.5, 0.3, 0.14, 0, 0.55, -5.56, 'dark'], [2.5, 0.3, 0.14, 0, 0.55, 5.56, 'dark'],
+    [2.55, 0.95, 1.45, 0, 0.72, -3.2, 'dark'], [2.55, 0.95, 1.45, 0, 0.72, 2.3, 'dark'],
+    [0.07, 0.07, 0.5, -1.4, 2.55, -5.45, 'dark'], [0.07, 0.07, 0.5, 1.4, 2.55, -5.45, 'dark'],
+    [0.12, 0.45, 0.14, -1.62, 2.35, -5.75, 'dark'], [0.12, 0.45, 0.14, 1.62, 2.35, -5.75, 'dark'],
+    [0.25, 0.18, 0.08, -1.0, 3.0, -5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 3.0, -5.55, 'flashA'],
+    [0.25, 0.18, 0.08, -1.0, 2.6, 5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 2.6, 5.55, 'flashA']],
+  // Pumper: red with a white cab roof, roller-door lockers, a reflective chequer band and rear chevrons.
+  firetruck: [[2.5, 2.4, 2.6, 0, 1.65, -3.2, 'body'], [2.52, 0.1, 2.62, 0, 2.9, -3.2, 'white'], [2.3, 1.0, 0.06, 0, 2.15, -4.52, 'glass'],
+    [2.54, 0.8, 0.9, 0, 2.2, -3.9, 'glass'], [2.54, 0.6, 0.8, 0, 2.3, -2.6, 'glass'], [1.7, 0.75, 0.06, 0, 1.05, -4.52, 'dark'],
+    [2.5, 2.3, 6.2, 0, 1.6, 1.35, 'body'], ...[-1.265, 1.265].flatMap(x => [-0.85, 0.75, 2.3, 3.75].map(z => [0.03, 1.45, 1.4, x, 1.7, z, 'locker'])), [2.56, 0.22, 8.95, 0, 0.72, -0.18, 'chequer'],
+    [2.4, 1.2, 0.05, 0, 1.4, 4.47, 'chevron'], [2.4, 0.08, 6.0, 0, 2.79, 1.35, 'white'],
+    [0.08, 0.08, 7.9, -0.45, 3.12, 0.8, 'chrome'], [0.08, 0.08, 7.9, 0.45, 3.12, 0.8, 'chrome'], ...Array.from({ length: 11 }, (_, i) => [0.9, 0.05, 0.05, 0, 3.12, -2.9 + i * 0.75, 'chrome']),
+    [0.1, 0.32, 0.1, -0.45, 2.95, -2.4, 'chrome'], [0.1, 0.32, 0.1, 0.45, 2.95, -2.4, 'chrome'], [0.1, 0.32, 0.1, -0.45, 2.95, 4.0, 'chrome'], [0.1, 0.32, 0.1, 0.45, 2.95, 4.0, 'chrome'],
+    [0.9, 0.16, 0.32, -0.55, 3.03, -3.6, 'flashR'], [0.9, 0.16, 0.32, 0.55, 3.03, -3.6, 'flashB'],
+    [0.2, 0.2, 0.2, -1.15, 2.6, 4.35, 'flashR'], [0.2, 0.2, 0.2, 1.15, 2.6, 4.35, 'flashB'],
+    [2.45, 0.32, 0.14, 0, 0.6, -4.58, 'chrome'], [0.12, 0.5, 0.14, -1.45, 2.2, -4.4, 'dark'], [0.12, 0.5, 0.14, 1.45, 2.2, -4.4, 'dark'],
+    [2.56, 0.9, 1.3, 0, 0.72, -3.1, 'dark'], [2.56, 0.9, 2.4, 0, 0.72, 3.05, 'dark']],
 };
+
+// Axle positions along the body for long vehicles (default: one near each end).
+const AXLES = { bus: [-3.2, 2.3], firetruck: [-3.1, 2.55, 3.55] };
+
+function patternTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  if (x) draw(x);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const chequerTex = () => patternTex(512, 32, x => {
+  for (let i = 0; i < 32; i++) for (let r = 0; r < 2; r++) {
+    x.fillStyle = (i + r) % 2 ? '#f6d21c' : '#c8102e';
+    x.fillRect(i * 16, r * 16, 16, 16);
+  }
+});
+
+const chevronTex = () => patternTex(256, 128, x => {
+  x.fillStyle = '#f6d21c'; x.fillRect(0, 0, 256, 128);
+  x.strokeStyle = '#c8102e'; x.lineWidth = 18;
+  for (let i = -6; i < 10; i++) {
+    x.beginPath(); x.moveTo(i * 40, 128); x.lineTo(i * 40 + 64, 0); x.stroke();
+  }
+});
+
+const destTex = () => patternTex(256, 40, x => {
+  x.fillStyle = '#111'; x.fillRect(0, 0, 256, 40);
+  x.fillStyle = '#ffa31a'; x.font = 'bold 28px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('SCHOOL SPECIAL', 128, 21);
+});
+
+const lockerTex = () => patternTex(64, 64, x => {
+  x.fillStyle = '#b9bec4'; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = '#8d9298';
+  for (let y = 0; y < 64; y += 6) x.fillRect(0, y, 64, 2);
+});
 
 function busSignTex() {
   const c = document.createElement('canvas');
@@ -499,7 +552,18 @@ export class CarModel {
 
   addMats(type) {
     const m = this.mats;
-    if (type === 'bus') m.busSign ??= new THREE.MeshLambertMaterial({ map: busSignTex() });
+    if (type === 'bus') {
+      m.busSign ??= new THREE.MeshLambertMaterial({ map: busSignTex() });
+      m.navy ??= new THREE.MeshLambertMaterial({ color: 0x1c2f6b });
+      m.sky ??= new THREE.MeshLambertMaterial({ color: 0x2f8fd8 });
+      m.dest ??= new THREE.MeshBasicMaterial({ map: destTex() });
+    }
+    if (type === 'firetruck') {
+      m.white ??= new THREE.MeshLambertMaterial({ color: 0xf2f2f0 });
+      m.chequer ??= new THREE.MeshLambertMaterial({ map: chequerTex() });
+      m.chevron ??= new THREE.MeshLambertMaterial({ map: chevronTex() });
+      m.locker ??= new THREE.MeshLambertMaterial({ map: lockerTex() });
+    }
     if (type === 'police') {
       m.blue ??= new THREE.MeshLambertMaterial({ color: 0x1f3f9a });
       m.policeSign ??= new THREE.MeshLambertMaterial({ map: policeTex() });
@@ -516,17 +580,18 @@ export class CarModel {
     const shape = CAR_SHAPES[type] || CAR_SHAPES.sedan;
     for (const [w, h, l, x, y, z, part] of shape) add(new THREE.BoxGeometry(w, h, l), m[part], x, y, z);
     const [bw, bh, bl, , by] = shape[0];
-    const half = bl / 2, lightY = type === 'van' ? 0.75 : by + bh * 0.15;
+    const big = type === 'bus' || type === 'firetruck';
+    const half = bl / 2, lightY = type === 'van' ? 0.75 : big ? 0.95 : by + bh * 0.15;
     add(new THREE.BoxGeometry(bw + 0.04, 0.12, 0.5), m.dark, 0, 0.45, -half + 0.2);
     for (const s of [-1, 1]) {
       add(new THREE.BoxGeometry(0.4, 0.15, 0.06), new THREE.MeshBasicMaterial({ color: 0xfff6d0 }), s * 0.6, lightY, -half - 0.01);
       add(new THREE.BoxGeometry(0.4, 0.15, 0.06), new THREE.MeshBasicMaterial({ color: 0xc01010 }), s * 0.6, lightY, half + 0.01);
     }
-    const r = type === 'bus' || type === 'firetruck' ? 0.52 : type === 'van' || type === 'ute' ? 0.4 : 0.36;
+    const r = big ? 0.52 : type === 'van' || type === 'ute' ? 0.4 : 0.36;
     const wheel = new THREE.CylinderGeometry(r, r, 0.3, 12).rotateZ(Math.PI / 2);
     const wz = half - (type === 'sports' ? 0.85 : 0.75);
     const hub = new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.04, 12).rotateZ(Math.PI / 2);
-    for (const [x, z] of [[-1, -wz], [1, -wz], [-1, wz], [1, wz]]) {
+    for (const [x, z] of (AXLES[type] || [-wz, wz]).flatMap(z => [[-1, z], [1, z]])) {
       add(wheel, m.dark, x * (bw / 2 - 0.05), r, z);
       add(hub, m.chrome, x * (bw / 2 + 0.11), r, z);
     }
