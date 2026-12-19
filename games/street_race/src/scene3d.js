@@ -14,6 +14,7 @@ export function buildWorld(scene3, data, ground, groundTex) {
   const land = terrain(data, ground, groundTex);
   land.receiveShadow = true;
   scene3.add(land, buildings(data));
+  if (data.kerbs?.length) scene3.add(kerbs(data, ground));
   const treeView = new TreeView(data, ground);
   scene3.add(...treeView.meshes);
   return { trees: treeView };
@@ -149,6 +150,31 @@ function buildings(data) {
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.userData.pitched = pitched;
   return mesh;
+}
+
+// Raised concrete kerbs along road edges.
+function kerbs(data, ground) {
+  const pos = [], H = 0.13, W = 0.3;
+  for (const line of data.kerbs) {
+    for (let i = 1; i < line.length; i++) {
+      const [x0, z0] = line[i - 1], [x1, z1] = line[i], L = Math.hypot(x1 - x0, z1 - z0);
+      if (L < 0.05) continue;
+      const nx = -(z1 - z0) / L * W / 2, nz = (x1 - x0) / L * W / 2;
+      const y0 = ground.heightAt(x0, z0), y1 = ground.heightAt(x1, z1);
+      const a = [x0 - nx, y0 + H, z0 - nz], b = [x0 + nx, y0 + H, z0 + nz], c = [x1 + nx, y1 + H, z1 + nz], d = [x1 - nx, y1 + H, z1 - nz];
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (const [p, q] of [[a, d], [c, b]]) {
+        const pl = [p[0], p[1] - H - 0.05, p[2]], ql = [q[0], q[1] - H - 0.05, q[2]];
+        pos.push(...pl, ...p, ...q, ...pl, ...q, ...ql);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xc4c0b6, side: THREE.DoubleSide }));
+  m.receiveShadow = true;
+  return m;
 }
 
 // Instanced trees that can lean, shake and fall over.

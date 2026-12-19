@@ -11,7 +11,7 @@ const CSS_COLOURS = ['#4f93ff', '#ff5a4f'];
 
 const loading = document.getElementById('loading');
 const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin', 'ground.jpg'];
-const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js'];
+const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js'];
 
 async function loadData() {
   const get = f => fetch(new URL(f, DATA), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
@@ -46,6 +46,7 @@ let course3d = null;
 let streets = null;
 let treeView = null;
 let critters = null;
+let people = null;
 const fallDirs = new Map();
 await buildVisuals('');
 const models = PLAYER_COLOURS.map((c, i) => new CarModel(scene3, c, 'sedan', { number: i + 1 }));
@@ -75,12 +76,13 @@ const cameras = PLAYER_LAYERS.map(layer => {
 // Rebuilds every world mesh from the current data with freshly imported visual modules.
 async function buildVisuals(version) {
   const q = version ? `?v=${version}` : '';
-  const [s3, sg, cr] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
+  const [s3, sg, cr, pp] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
   const world = s3.buildWorld(root, data, ground, groundTex);
   const course = s3.buildCourse3d(root, race, ground);
   sg.buildSigns(root, data, ground);
   const wildlife = new cr.Critters(root, data, ground);
+  const walkers = new pp.People(root, data, ground);
   if (worldRoot) {
     scene3.remove(worldRoot);
     disposeTree(worldRoot, groundTex);
@@ -93,6 +95,7 @@ async function buildVisuals(version) {
   streets = streetIndex(data.roads || []);
   treeView = world?.trees || null;
   critters = wildlife;
+  people = walkers;
   for (const [i, [dx, dz]] of fallDirs) treeView?.fell(i, dx, dz);
   renderer.shadowMap.needsUpdate = true;
 }
@@ -241,6 +244,8 @@ function frame(now) {
   course3d.update(race.cars);
   syncNpcModels();
   if (!paused) for (const n of race.npcs) emitDamage(n, dt);
+  const movers = [...race.cars, ...race.npcs];
+  for (const p of people?.update(paused ? 0 : dt, movers) || []) sound.tone(nearestSeat(p.x, p.z), 700, 0.08, 'triangle', 0.05);
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
     const d = race.cars.map(c => Math.hypot(c.x - b.x, c.z - b.z));
     sound.squawk(d[0] < d[1] ? 0 : 1);

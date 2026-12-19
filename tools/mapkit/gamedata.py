@@ -20,6 +20,9 @@ WALL_COLOURS = ["#e8dcc0", "#f0eee8", "#d8bf8a", "#b0623f", "#c9b8a0", "#b8b8b0"
 TREE_DENSITY = {"forest_floor": 1 / 35, "scrub": 1 / 90, "grass": 1 / 400, "garden": 1 / 160, "cemetery": 1 / 300}
 TREE_CLEARANCE_M = 3
 MARKED_ROADS = {"primary", "secondary", "tertiary", "residential", "unclassified", "trunk"}
+CRISP_ROADS = MARKED_ROADS | {"service", "living_street"}
+VERGE_M = 1.6  # grass between kerb and footpath
+FOOTPATH_M = 1.3
 
 
 def _pick(seed: str, options: list[str]) -> str:
@@ -98,6 +101,17 @@ def export(area: Area) -> Path:
             "roofShape": b.get("roof_shape"),
         })
 
+    all_roads = json.loads((world / "roads.json").read_text())
+    local = [dict(r, points=[(x - c0, y - r0) for x, y in r["points"]]) for r in all_roads if r["type"] in CRISP_ROADS]
+    footpaths, kerbs = _footpaths_and_kerbs(local, surf, ids, M)
+    for line in footpaths:
+        for x, y in _densify(line, 0.5):
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    cx, cy = int(x + dx * 0.5), int(y + dy * 0.5)
+                    if 0 <= cx < W and 0 <= cy < H and surf[cy, cx] != M["asphalt"] and ids[cy, cx] == 0:
+                        surf[cy, cx] = M["paving"]
+
     # Trees: scattered by ground type, clear of roads, buildings and water.
     hard = np.isin(surf, [M[n] for n in ("asphalt", "paving", "parking", "concrete", "water", "building_floor",
                                          "pitch", "playground", "sand", "rail", "dirt_path", "gravel")])
@@ -128,6 +142,8 @@ def export(area: Area) -> Path:
     grain = nprng.normal(0, 7, tex.shape[:2]).astype(np.float32)
     tex += (grain * np.where(soft, 1.0, 0.35))[..., None]
     img = Image.fromarray(np.clip(tex, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.1))
+    img = _crisp_layer(img, footpaths, FOOTPATH_M, (196, 192, 183), nprng)
+    img = _crisp_layer(img, [r["points"] for r in local], [r.get("width_m", 6) for r in local], tuple(int(v) for v in pal[M["asphalt"]]), nprng)
     d = ImageDraw.Draw(img)
     for road in json.loads((world / "roads.json").read_text()):
         if road["type"] not in MARKED_ROADS or road.get("width_m", 0) < 6:
@@ -151,7 +167,8 @@ def export(area: Area) -> Path:
         "axes": "x = east, z = south (metres from the north-west corner); height.bin is metres above base_m",
         "base_m": round(base_m, 2), "offset_in_world": [c0, r0],
         "materials": names, "buildings": buildings, "trees": trees,
-        "drive_path": path, "roads": roads, "signs": signs, "critters": _critters(area, c0, r0),
+        "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths],
+        "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs], "signs": signs, "critters": _critters(area, c0, r0),
         "files": {"height": "height.bin (float32)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post)", "ground": "ground.jpg"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -290,3 +307,81 @@ def _critters(area: Area, c0: int, r0: int) -> list[dict]:
                 ring.append([round(x - c0, 2), round(y - r0, 2)])
         out.append({"kind": g["kind"], "count": g.get("count", 4), "ring": ring, "name": way.get("tags", {}).get("name")})
     return out
+
+
+def _densify(line, step: float):
+    out = []
+    for (x0, y0), (x1, y1) in zip(line, line[1:]):
+        n = max(1, int(math.hypot(x1 - x0, y1 - y0) / step))
+        out += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n)]
+    return out + [tuple(line[-1])] if line else out
+
+
+def _offset_runs(points, off: float, ok, step: float = 1.0, min_len: int = 6):
+    """Points offset sideways from a polyline, split into runs where `ok(x, y)` holds."""
+    runs, run = [], []
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L < 0.01:
+            continue
+        nx, ny = -(y1 - y0) / L, (x1 - x0) / L
+        n = max(1, int(L / step))
+        for k in range(n + 1):
+            t = k / n
+            x, y = x0 + (x1 - x0) * t + nx * off, y0 + (y1 - y0) * t + ny * off
+            if ok(x, y):
+                run.append((x, y))
+            else:
+                if len(run) >= min_len:
+                    runs.append(run)
+                run = []
+    if len(run) >= min_len:
+        runs.append(run)
+    return runs
+
+
+def _footpaths_and_kerbs(roads: list[dict], surf, ids, M):
+    H, W = surf.shape
+    asphalt = M["asphalt"]
+
+    def cell(x, y):
+        cx, cy = int(x), int(y)
+        return (cx, cy) if 0 <= cx < W and 0 <= cy < H else None
+
+    def path_ok(x, y):
+        c = cell(x, y)
+        return c is not None and surf[c[1], c[0]] != asphalt and ids[c[1], c[0]] == 0 and surf[c[1], c[0]] != M["water"]
+
+    footpaths, kerbs = [], []
+    for r in roads:
+        half = r.get("width_m", 6) / 2
+        pts = r["points"]
+        if r["type"] != "service":
+            for side in (-1, 1):
+                footpaths += _offset_runs(pts, side * (half + VERGE_M + FOOTPATH_M / 2), path_ok)
+        for side in (-1, 1):
+            def kerb_ok(x, y, side=side):
+                # A kerb only where the ground just outside is not another road.
+                return path_ok(x, y) or (cell(x, y) is not None and surf[int(y), int(x)] != asphalt)
+            kerbs += _offset_runs(pts, side * (half + 0.4), kerb_ok, step=1.0, min_len=3)
+    return footpaths, kerbs
+
+
+def _crisp_layer(img: Image.Image, lines, widths, colour, rng) -> Image.Image:
+    """Paints polylines with hard edges and a little grain over the texture."""
+    if not isinstance(widths, list):
+        widths = [widths] * len(lines)
+    mask = Image.new("L", img.size, 0)
+    d = ImageDraw.Draw(mask)
+    for line, w in zip(lines, widths):
+        pts = [(x * TEX_PX_PER_M, y * TEX_PX_PER_M) for x, y in line]
+        if len(pts) > 1:
+            d.line(pts, fill=255, width=max(1, int(round(w * TEX_PX_PER_M))), joint="curve")
+            r = w * TEX_PX_PER_M / 2
+            for x, y in (pts[0], pts[-1]):
+                d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    base = np.empty((img.size[1], img.size[0], 3), np.float32)
+    base[:] = colour
+    base += rng.normal(0, 4, base.shape[:2]).astype(np.float32)[..., None]
+    layer = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+    return Image.composite(layer, img, mask.filter(ImageFilter.GaussianBlur(0.6)))
