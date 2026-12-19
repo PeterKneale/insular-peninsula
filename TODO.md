@@ -11,7 +11,6 @@
 - [ ] A fire danger rating sign at the Manly Dam entrance
 - [ ] A home icon on the minimap
 - [ ] The actual dam wall at Manly Dam
-- [ ] Condamine St as a dual carriageway: three lanes each way, a raised median and busier traffic
 - [ ] The Manly Dam playground (the orange area by the water) with a fence around it, swings, a slide and more
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
@@ -30,6 +29,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Condamine St as a divided road: three lanes each way from OpenStreetMap, a raised median with gaps at cross streets and 16 extra cars that stay on it (one-way rules and lanes for all traffic)
 - [x] Barbecues (with a wisp of smoke), picnic tables and shelters from OpenStreetMap, including the Manly Dam picnic areas
 - [x] Map extended to the full 4 km x 4 km area (Manly Dam, its park road and picnic areas included), tiled ground, scrolling minimap
 - [x] Police on/off option on the start screen (Y or R)
