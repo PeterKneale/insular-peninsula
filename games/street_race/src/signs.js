@@ -14,7 +14,8 @@ export function buildSigns(scene3, data, ground) {
       : s.kind === 'no_right_turn' ? noRightTurn(grey)
       : s.kind === 'place_sign' ? placeSign(s, grey)
       : s.kind === 'park_section' ? parkSection(s)
-      : s.kind === 'fire_danger' ? fireDanger(s, grey) : null;
+      : s.kind === 'fire_danger' ? fireDanger(s, grey)
+      : s.kind === 'shopfront' ? shopfront(s) : null;
     if (!g) continue;
     g.position.set(s.x, ground.heightAt(s.x, s.z), s.z);
     if (s.facing !== undefined && s.facing !== null) g.rotation.y = -(s.facing + Math.PI);
@@ -232,6 +233,31 @@ function placeSign(s, grey) {
   const board = faced(2.8, 0.98, 0.06, plain, tex, plain);
   board.position.y = 2.6;
   g.add(board);
+  return g;
+}
+
+// A shop's name board on its front wall, with an awning over the footpath.
+function shopfront(s) {
+  const g = new THREE.Group(), [bg, fg] = s.colours, W = 1024, H = Math.max(96, Math.round(W * s.height / s.width));
+  const tex = canvasTex(W, H, (x, w, h) => {
+    x.fillStyle = bg;
+    x.fillRect(0, 0, w, h);
+    x.fillStyle = fg;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const big = Math.min(h * (s.tagline ? 0.55 : 0.75), w / Math.max(4, s.name.length) * 1.6);
+    x.font = `bold ${big}px system-ui, sans-serif`;
+    x.fillText(s.name, w / 2, s.tagline ? h * 0.4 : h / 2);
+    if (s.tagline) {
+      x.font = `bold ${Math.round(big * 0.38)}px system-ui, sans-serif`;
+      x.fillText(s.tagline, w / 2, h * 0.8);
+    }
+  });
+  const plain = new THREE.MeshLambertMaterial({ color: bg });
+  const board = faced(s.width, s.height, 0.15, plain, tex, plain);
+  board.position.set(0, s.mount, 0.1);
+  g.add(board);
+  if (s.awning) g.add(box(s.width + 1, 0.12, 1.8, new THREE.MeshLambertMaterial({ color: 0x3a3a3a }), 0, s.mount - s.height / 2 - 0.25, 0.9));
   return g;
 }
 

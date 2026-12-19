@@ -200,6 +200,7 @@ def export(area: Area) -> Path:
     dam_walls = _dam_walls(area, c0, r0, height, surf, solid, M)
     fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
+    signs += _shop_signs(world, roads, c0, r0, W, H)
     for sg in _park_road_signs(area, c0, r0, props, surf, M):
         signs.append(sg)
         x, y = int(sg["x"]), int(sg["z"])
@@ -410,6 +411,69 @@ def _playgrounds(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
                     solid[int(z), int(x)] = 0
             item["fence"] = {"kind": "playground_fence", "height": cfg.get("fence_height", 1.2), "runs": runs, "gate": gate}
         out.append(item)
+    return out
+
+
+def _shop_signs(world: Path, roads: list[dict], c0: int, r0: int, W: int, H: int) -> list[dict]:
+    """A shopfront sign for each `[[shop]]`: on a named OSM building, or the nearest building to a spot along a street."""
+    path = ROOT / "landmarks.toml"
+    shops = tomllib.loads(path.read_text()).get("shop", []) if path.exists() else []
+    if not shops:
+        return []
+    blds = [dict(b, ring=[(x - c0, y - r0) for x, y in b["footprint"][0]]) for b in json.loads((world / "buildings.json").read_text())]
+    lines = lambda name: [r["points"] for r in roads if r["name"] == name]
+    big = [r["points"] for r in roads if r["type"] in ("trunk", "primary", "secondary", "tertiary")]
+
+    def nearest_on(polys, x, y):
+        best = None
+        for pts in polys:
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+                dx, dy = bx - ax, by - ay
+                L = dx * dx + dy * dy or 1e-9
+                t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L))
+                px, py = ax + dx * t, ay + dy * t
+                d = math.hypot(x - px, y - py)
+                if best is None or d < best[0]:
+                    best = (d, px, py, dx / L ** 0.5, dy / L ** 0.5)
+        return best
+
+    out = []
+    for sh in shops:
+        if "building_osm_name" in sh:
+            b = next((b for b in blds if b.get("name") == sh["building_osm_name"]), None)
+            if not b:
+                continue
+            cx, cy = sum(p[0] for p in b["ring"]) / len(b["ring"]), sum(p[1] for p in b["ring"]) / len(b["ring"])
+            road = nearest_on(big, cx, cy)
+            if not road:
+                continue
+            tx, ty = road[1], road[2]
+        else:
+            jn = min(((math.dist(p, q), p) for a in lines(sh["street"]) for p in a for b_ in lines(sh["near"]) for q in b_), default=None)
+            if not jn:
+                continue
+            road = nearest_on(lines(sh["street"]), *jn[1])
+            ux, uy = road[3], road[4]
+            if uy > 0:
+                ux, uy = -ux, -uy
+            tx, ty = jn[1][0] + ux * sh.get("along", 0), jn[1][1] + uy * sh.get("along", 0)
+            nx, ny = -uy, ux
+            if (nx > 0) != (sh.get("side", "east") == "east"):
+                nx, ny = -nx, -ny
+            cand = [b for b in blds if 0 <= b["ring"][0][0] < W and 0 <= b["ring"][0][1] < H
+                    and math.dist(b["ring"][0], (tx, ty)) < 90
+                    and (sum(p[0] for p in b["ring"]) / len(b["ring"]) - tx) * nx + (sum(p[1] for p in b["ring"]) / len(b["ring"]) - ty) * ny > 0]
+            if not cand:
+                continue
+            b = min(cand, key=lambda c: nearest_on([c["ring"] + c["ring"][:1]], tx, ty)[0])
+        ring = b["ring"] + b["ring"][:1]
+        d, qx, qy, ex, ey = nearest_on([ring], tx, ty)
+        fx, fy = tx - qx, ty - qy
+        fl = math.hypot(fx, fy) or 1
+        out.append({"kind": "shopfront", "name": sh["name"], "tagline": sh.get("tagline", ""), "colours": sh.get("colours", ["#1d3557", "#ffffff"]),
+                    "x": round(qx + fx / fl * 0.25, 2), "z": round(qy + fy / fl * 0.25, 2), "facing": _heading(fx / fl, fy / fl),
+                    "width": sh.get("width", 6), "height": sh.get("height", 1.1), "mount": min(sh.get("mount", 3.4), max(2.4, b["height_m"] - 0.4 - sh.get("height", 1.1) / 2)),
+                    "awning": sh.get("awning", True)})
     return out
 
 

@@ -62,3 +62,34 @@ kind = "wallaby"
 near_osm_way = 23051518
 within = 90
 count = 7
+
+# Shopfront signs: on a named OSM building, or on the nearest building `along` metres from where
+# `street` meets `near` (+ is north), on the given side. Names only, on plain boards: no brand logos.
+[[shop]]
+name = "HammerBarn"
+tagline = "HARDWARE & GARDEN"
+building_osm_name = "Bunnings Warehouse"
+colours = ["#2f6b3a", "#ffffff"]
+width = 22
+height = 3.2
+mount = 7
+awning = false
+
+# Approximate spots in the Manly Vale shops until the real ones are known.
+[[shop]]
+name = "SWAP ITT"
+tagline = "TRADING CARDS"
+street = "Condamine Street"
+near = "King Street"
+along = 30
+side = "east"
+colours = ["#1b2a6b", "#ffd43b"]
+
+[[shop]]
+name = "Four Brothers Espresso"
+tagline = "CAFE"
+street = "Condamine Street"
+near = "King Street"
+along = -35
+side = "west"
+colours = ["#2b2b2b", "#f2e6d0"]
