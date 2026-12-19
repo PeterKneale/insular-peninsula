@@ -45,6 +45,46 @@ const fresh = () => { const r = new Race(scene, ground); r.clock = 0; r.state = 
   check('steering turns the car', Math.abs(car.heading - h0) > 0.3);
 }
 
+const nearestTree = (race, car) => {
+  let best = null, bd = Infinity;
+  for (const t of race.trees) {
+    const d = Math.hypot(t.x - car.x, t.z - car.z);
+    if (race.treeAt.get(t.cell) !== undefined && d > 15 && d < bd) {
+      // Needs a clear run-up.
+      const h = Math.atan2(t.x - car.x, -(t.z - car.z)), [fx, fz] = fwd(h);
+      const sx = t.x - fx * 12, sz = t.z - fz * 12;
+      if (!race.footprintHits(sx, sz, h).length && !race.footprintHits(t.x - fx * 4, t.z - fz * 4, h).length) { best = t; bd = d; }
+    }
+  }
+  return best;
+};
+const aimAt = (car, t, back) => {
+  const h = Math.atan2(t.x - car.x, -(t.z - car.z)), [fx, fz] = fwd(h);
+  car.place(t.x - fx * back, t.z - fz * back, h);
+};
+
+{
+  const race = fresh(), car = race.cars[0];
+  const t = nearestTree(race, car);
+  aimAt(car, t, 12);
+  const before = t.health;
+  const ev = run(race, [{ throttle: 0.25 }, {}], 4);
+  check('a slow hit damages a tree without felling it', t.health < before && !t.fallen && ev.some(e => e.type === 'treehit'),
+    `tree ${Math.round(before)} -> ${Math.round(t.health)}`);
+}
+
+{
+  const race = fresh(), car = race.cars[0];
+  const t = nearestTree(race, car);
+  aimAt(car, t, 12);
+  car.vx = fwd(car.heading)[0] * 22; car.vz = fwd(car.heading)[1] * 22;
+  const ev = run(race, [{ throttle: 1 }, {}], 1.2);
+  check('a fast hit fells the tree', t.fallen && ev.some(e => e.type === 'treefall'), `car health ${car.health.toFixed(0)}`);
+  check('a fallen tree no longer blocks', ground.solid[t.cell] === 0);
+  race.reset();
+  check('a new race stands the trees back up', !t.fallen && ground.solid[t.cell] === 2);
+}
+
 {
   // Aim at the nearest building cell and drive into it.
   const race = fresh(), car = race.cars[0];

@@ -27,6 +27,12 @@ export const CFG = {
   bumpThreshold: 2,
   ramShare: 0.5, // fraction of bump damage taken by the car that hits with its nose
   waterDamage: 10, // per second
+  treeHealthBase: 20, // plus treeHealthPerM per metre of height
+  treeHealthPerM: 5,
+  treeDamage: 6, // tree health per m/s of impact
+  treeThreshold: 1.5,
+  treeCarDamage: 0.5, // fraction of wall damage the car takes when the tree gives way
+  treeCarryOn: 0.6, // speed kept when ploughing through a falling tree
   damageSpeedFloor: 0.6, // top speed fraction at zero health
 
   wreckTime: 3,

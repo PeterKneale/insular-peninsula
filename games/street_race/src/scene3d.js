@@ -10,13 +10,31 @@ export function buildWorld(scene3, data, ground, groundTex) {
   scene3.background = new THREE.Color(0x9cc6ec);
   scene3.fog = new THREE.Fog(0xb4d2ec, 160, 700);
   scene3.add(new THREE.HemisphereLight(0xdcecff, 0x55603f, 1.6));
-  const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
-  sun.position.set(-0.5, 1, -0.3);
-  scene3.add(sun);
+  scene3.add(sunLight(data));
+  const land = terrain(data, ground, groundTex);
+  land.receiveShadow = true;
+  scene3.add(land, buildings(data));
+  const treeView = new TreeView(data, ground);
+  scene3.add(...treeView.meshes);
+  return { trees: treeView };
+}
 
-  scene3.add(terrain(data, ground, groundTex));
-  scene3.add(buildings(data));
-  scene3.add(...trees(data, ground));
+// Late-afternoon summer sun from the west-north-west; one baked shadow map covers the whole map.
+function sunLight(data) {
+  const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+  const dir = new THREE.Vector3(-0.72, 0.64, -0.26).normalize();
+  const cx = data.width / 2, cz = data.depth / 2, half = Math.hypot(data.width, data.depth) / 2 + 20;
+  sun.position.set(cx + dir.x * 800, dir.y * 800, cz + dir.z * 800);
+  sun.target.position.set(cx, 0, cz);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 100, far: 1600 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.4;
+  const g = new THREE.Group();
+  g.add(sun, sun.target);
+  return g;
 }
 
 function terrain(data, ground, tex) {
@@ -36,55 +54,190 @@ function terrain(data, ground, tex) {
   return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex }));
 }
 
+const PITCH = Math.tan(THREE.MathUtils.degToRad(22));
+const OVERHANG = 0.45;
+const FLAT_TYPES = new Set(['school', 'commercial', 'retail', 'industrial', 'warehouse', 'office', 'apartments', 'kindergarten', 'church', 'hospital', 'supermarket']);
+
+// Smallest-area rectangle around the ring, trying each edge direction.
+function fitRect(ring) {
+  let best = null;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 0.5) continue;
+    const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const p of ring) {
+      const u = p.x * ux + p.y * uy, v = -p.x * uy + p.y * ux;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area) best = { area, ux, uy, u0, u1, v0, v1 };
+  }
+  if (!best) return null;
+  let { ux, uy, u0, u1, v0, v1 } = best;
+  if (v1 - v0 > u1 - u0) { [ux, uy] = [-uy, ux]; [u0, u1, v0, v1] = [v0, v1, -u1, -u0]; }
+  const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+  return { area: best.area, L: u1 - u0, W: v1 - v0, ux, uy, cx: cu * ux - cv * uy, cz: cu * uy + cv * ux };
+}
+
+function roofPlan(b, ring) {
+  const shape = b.roofShape;
+  if (shape === 'flat' || FLAT_TYPES.has(b.type)) return null;
+  const area = Math.abs(THREE.ShapeUtils.area(ring));
+  const r = fitRect(ring);
+  if (!r || area > 900 || r.W < 3 || area / r.area < 0.8) return null;
+  const rise = (r.W / 2 + OVERHANG) * PITCH;
+  const eave = Math.max(b.roof - rise, b.base + 3.0);
+  return { ...r, eave, ridge: eave + rise, gable: shape === 'gabled', wallTop: eave + OVERHANG * PITCH };
+}
+
 function buildings(data) {
   const pos = [], col = [];
   const c = new THREE.Color();
   const push = (p, colour) => { pos.push(...p); col.push(colour.r, colour.g, colour.b); };
+  const tri = (a, b, d, colour) => { push(a, colour); push(b, colour); push(d, colour); };
+  const quad = (a, b, d, e, colour) => { tri(a, b, d, colour); tri(a, d, e, colour); };
+  let pitched = 0;
   for (const b of data.buildings) {
     let ring = b.ring.map(([x, z]) => new THREE.Vector2(x, z));
     if (ring.length > 1 && ring[0].equals(ring[ring.length - 1])) ring = ring.slice(0, -1);
     if (ring.length < 3) continue;
     if (THREE.ShapeUtils.isClockWise(ring)) ring.reverse();
     const wall = new THREE.Color(b.wall), roof = new THREE.Color(b.roofColour);
+    const plan = roofPlan(b, ring);
+    const top = plan ? plan.wallTop : b.roof;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], d = ring[(i + 1) % ring.length];
       // Slightly darker lower storey and a pale band under the eaves read as a building at a distance.
       const low = c.copy(wall).multiplyScalar(0.9).clone();
-      for (const [y0, y1, colour] of [[b.base, b.roof - 0.4, low], [b.roof - 0.4, b.roof, wall.clone().lerp(new THREE.Color(1, 1, 1), 0.35)]]) {
+      for (const [y0, y1, colour] of [[b.base, top - 0.4, low], [top - 0.4, top, wall.clone().lerp(new THREE.Color(1, 1, 1), 0.35)]]) {
         push([a.x, y0, a.y], colour); push([a.x, y1, a.y], colour); push([d.x, y1, d.y], colour);
         push([a.x, y0, a.y], colour); push([d.x, y1, d.y], colour); push([d.x, y0, d.y], colour);
       }
     }
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring, [])) {
-      for (const v of [ring[i], ring[k], ring[j]]) push([v.x, b.roof, v.y], roof);
+    if (!plan) {
+      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring, [])) {
+        for (const v of [ring[i], ring[k], ring[j]]) push([v.x, b.roof, v.y], roof);
+      }
+      continue;
+    }
+    pitched++;
+    const { ux, uy, cx, cz, eave, ridge } = plan;
+    const hl = plan.L / 2 + OVERHANG, hw = plan.W / 2 + OVERHANG;
+    const at = (u, v, y) => [cx + ux * u - uy * v, y, cz + uy * u + ux * v];
+    const ridgeHalf = plan.gable ? hl : Math.max(hl - hw, 0);
+    const c00 = at(-hl, -hw, eave), c10 = at(hl, -hw, eave), c11 = at(hl, hw, eave), c01 = at(-hl, hw, eave);
+    const r0 = at(-ridgeHalf, 0, ridge), r1 = at(ridgeHalf, 0, ridge);
+    const shade = roof.clone().multiplyScalar(0.92);
+    quad(c00, c10, r1, r0, roof);
+    quad(c11, c01, r0, r1, shade);
+    if (plan.gable) {
+      const gw = wall.clone().lerp(new THREE.Color(1, 1, 1), 0.2);
+      tri(c10, c11, r1, gw);
+      tri(c01, c00, r0, gw);
+    } else {
+      tri(c10, c11, r1, roof);
+      tri(c01, c00, r0, shade);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
-  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData.pitched = pitched;
+  return mesh;
 }
 
-function trees(data, ground) {
-  const n = data.trees.length;
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.35, 1, 6).translate(0, 0.5, 0),
-    new THREE.MeshLambertMaterial({ color: 0x6b5643 }), n);
-  const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1),
-    new THREE.MeshLambertMaterial({ flatShading: true }), n);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  data.trees.forEach(([x, z, r, h], i) => {
-    const y = ground.heightAt(x, z);
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
-    m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, h * 0.55, 1));
-    trunk.setMatrixAt(i, m);
-    m.compose(new THREE.Vector3(x, y + h * 0.62, z), q, new THREE.Vector3(r, h * 0.33, r));
-    crown.setMatrixAt(i, m);
-    crown.setColorAt(i, c.setHSL(0.24 + rnd() * 0.08, 0.3 + rnd() * 0.25, 0.22 + rnd() * 0.12));
-  });
-  return [trunk, crown];
+// Instanced trees that can lean, shake and fall over.
+class TreeView {
+  constructor(data, ground) {
+    const n = data.trees.length;
+    this.trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.35, 1, 6).translate(0, 0.5, 0),
+      new THREE.MeshLambertMaterial({ color: 0x6b5643 }), n);
+    this.crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1),
+      new THREE.MeshLambertMaterial({ flatShading: true }), n);
+    for (const m of [this.trunk, this.crown]) {
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+    }
+    this.meshes = [this.trunk, this.crown];
+    const c = new THREE.Color();
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    this.items = data.trees.map(([x, z, r, h], i) => {
+      this.crown.setColorAt(i, c.setHSL(0.24 + rnd() * 0.08, 0.3 + rnd() * 0.25, 0.22 + rnd() * 0.12));
+      const t = { x, y: ground.heightAt(x, z), z, r, h, yaw: rnd() * 6.28, lean: 0, axis: [1, 0], shake: 0, shakeAmp: 0, fall: 0, fallV: 0, falling: false };
+      this.pose(i, t);
+      return t;
+    });
+    this.active = new Set();
+  }
+
+  pose(i, t) {
+    const m = new THREE.Matrix4(), yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
+    const wobble = t.shakeAmp * Math.exp(-3 * t.shake) * Math.sin(18 * t.shake);
+    const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(t.axis[1], 0, -t.axis[0]), t.lean + t.fall + wobble);
+    const q = tilt.clone().multiply(yaw), base = new THREE.Vector3(t.x, t.y, t.z);
+    this.trunk.setMatrixAt(i, m.compose(base, q, new THREE.Vector3(1, t.h * 0.55, 1)));
+    const top = new THREE.Vector3(0, t.h * 0.62, 0).applyQuaternion(tilt).add(base);
+    this.crown.setMatrixAt(i, m.compose(top, q, new THREE.Vector3(t.r, t.h * 0.33, t.r)));
+  }
+
+  hit(i, dx, dz, impact, health) {
+    const t = this.items[i];
+    t.axis = [dx, dz];
+    t.lean = (1 - health) * 0.25;
+    t.shake = 0;
+    t.shakeAmp = Math.min(impact / 12, 1) * 0.15;
+    this.active.add(i);
+  }
+
+  fell(i, dx, dz) {
+    const t = this.items[i];
+    t.axis = [dx, dz];
+    t.falling = true;
+    t.fallV = 0.4;
+    this.active.add(i);
+  }
+
+  // Returns the trees that hit the ground this frame.
+  update(dt) {
+    const landed = [];
+    for (const i of this.active) {
+      const t = this.items[i];
+      t.shake += dt;
+      if (t.falling) {
+        t.fallV += 3.2 * Math.sin(t.lean + t.fall + 0.15) * dt;
+        t.fall += t.fallV * dt;
+        const flat = Math.PI / 2 - 0.08 - t.lean;
+        if (t.fall >= flat) {
+          t.fall = flat;
+          t.falling = false;
+          landed.push(i);
+        }
+      }
+      this.pose(i, t);
+      if (!t.falling && t.shake > 1.5) this.active.delete(i);
+    }
+    if (this.active.size || landed.length) {
+      this.trunk.instanceMatrix.needsUpdate = true;
+      this.crown.instanceMatrix.needsUpdate = true;
+    }
+    return landed;
+  }
+
+  reset() {
+    this.items.forEach((t, i) => {
+      Object.assign(t, { lean: 0, shake: 0, shakeAmp: 0, fall: 0, fallV: 0, falling: false });
+      this.pose(i, t);
+    });
+    this.active.clear();
+    this.trunk.instanceMatrix.needsUpdate = true;
+    this.crown.instanceMatrix.needsUpdate = true;
+  }
 }
 
 export function buildCourse3d(scene3, race, ground) {
@@ -200,6 +353,7 @@ export class CarModel {
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
     shadow.position.y = 0.04;
     g.add(shadow);
+    g.traverse(o => { if (o.isMesh && o !== shadow) o.receiveShadow = true; });
     this.group = g;
     scene3.add(g);
   }
@@ -241,7 +395,7 @@ export class Particles {
     const p = this.pool[this.cursor = (this.cursor + 1) % this.pool.length];
     const look = {
       smoke: [0x555555, 2.2, 0.7, 1.4], fire: [0xff7a1a, 0.9, 1.0, 2.6], spark: [0xffe066, 0.8, 0.45, 4],
-      dust: [0xb8a88a, 1.6, 0.5, 0.8],
+      dust: [0xb8a88a, 1.6, 0.5, 0.8], leaf: [0x4f7a2a, 1.4, 0.9, 0.3],
     }[kind];
     p.s.material.color.setHex(look[0]);
     p.s.material.blending = kind === 'fire' || kind === 'spark' ? THREE.AdditiveBlending : THREE.NormalBlending;
@@ -249,7 +403,9 @@ export class Particles {
     p.life = p.max = look[1];
     p.grow = look[3];
     p.alpha = look[2];
-    p.v = [(Math.random() - 0.5) * 2, kind === 'spark' ? 3 + Math.random() * 3 : 1.5 + Math.random(), (Math.random() - 0.5) * 2];
+    p.v = kind === 'leaf'
+      ? [(Math.random() - 0.5) * 4, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 4]
+      : [(Math.random() - 0.5) * 2, kind === 'spark' ? 3 + Math.random() * 3 : 1.5 + Math.random(), (Math.random() - 0.5) * 2];
     p.s.visible = true;
   }
 

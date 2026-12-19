@@ -35,12 +35,17 @@ const sound = new Sound();
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
 groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
 const scene3 = new THREE.Scene();
 let worldRoot = null;
 let course3d = null;
 let streets = null;
+let treeView = null;
+const fallDirs = new Map();
 await buildVisuals('');
 const models = PLAYER_COLOURS.map(c => new CarModel(scene3, c));
 const particles = new Particles(scene3);
@@ -55,7 +60,7 @@ async function buildVisuals(version) {
   const q = version ? `?v=${version}` : '';
   const [s3, sg] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
-  s3.buildWorld(root, data, ground, groundTex);
+  const world = s3.buildWorld(root, data, ground, groundTex);
   const course = s3.buildCourse3d(root, race, ground);
   sg.buildSigns(root, data, ground);
   if (worldRoot) {
@@ -68,6 +73,9 @@ async function buildVisuals(version) {
   worldRoot = root;
   course3d = course;
   streets = streetIndex(data.roads || []);
+  treeView = world?.trees || null;
+  for (const [i, [dx, dz]] of fallDirs) treeView?.fell(i, dx, dz);
+  renderer.shadowMap.needsUpdate = true;
 }
 
 function disposeTree(root, keep) {
@@ -110,6 +118,8 @@ async function watchWorld() {
         ({ data, ground, groundTex } = next);
         groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
         race.ground = ground;
+        race.setTrees(data.trees || []);
+        fallDirs.clear();
         await buildVisuals(Date.now());
         oldTex.dispose();
         minimapBase = makeMinimapBase();
@@ -199,6 +209,13 @@ function frame(now) {
     if (!paused) emitDamage(car, dt);
   });
   course3d.update(race.cars);
+  for (const i of treeView?.update(paused ? 0 : dt) || []) {
+    const t = race.trees[i], d = race.cars.map(c => Math.hypot(c.x - t.x, c.z - t.z));
+    sound.crash(d[0] < d[1] ? 0 : 1, 9);
+    const [dx, dz] = fallDirs.get(i) || [0, 0], px = t.x + dx * 6, pz = t.z + dz * 6;
+    for (let k = 0; k < 10; k++) particles.emit(px, ground.heightAt(px, pz) + 0.5, pz, 'dust');
+    renderer.shadowMap.needsUpdate = true;
+  }
   particles.update(paused ? 0 : dt);
   render(dt);
   race.cars.forEach((car, i) => updateHud(i, car, inputs[i]));
@@ -217,6 +234,9 @@ function handleMeta(inputs) {
 
 function restart() {
   race.reset();
+  treeView?.reset();
+  fallDirs.clear();
+  renderer.shadowMap.needsUpdate = true;
   paused = false;
   snap.fill(true);
   lastBeep = null;
@@ -229,6 +249,20 @@ function handleEvents(events) {
       controls.rumble(e.car, e.impact / 15, 180);
       const car = race.cars[e.car], [fx, fz] = fwd(car.heading);
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
+    } else if (e.type === 'treehit' || e.type === 'treefall') {
+      const car = race.cars[e.car], t = race.trees[e.tree], y = ground.heightAt(t.x, t.z);
+      const s = Math.hypot(car.vx, car.vz) || 1, [hx, hz] = fwd(car.heading);
+      const [dx, dz] = e.type === 'treefall' ? [e.dx, e.dz] : s > 0.5 ? [car.vx / s, car.vz / s] : [hx, hz];
+      for (let k = 0; k < (e.type === 'treefall' ? 24 : 10); k++) particles.emit(t.x, y + 4 + Math.random() * 4, t.z, 'leaf');
+      sound.crash(e.car, e.impact * 0.7);
+      controls.rumble(e.car, e.impact / 15, 200);
+      if (e.type === 'treefall') {
+        fallDirs.set(e.tree, [dx, dz]);
+        treeView?.fell(e.tree, dx, dz);
+        flash(e.car, 'TIMBER!', '#9be36a');
+      } else {
+        treeView?.hit(e.tree, dx, dz, e.impact, e.health);
+      }
     } else if (e.type === 'bump') {
       race.cars.forEach((car, i) => { sound.crash(i, e.impact); controls.rumble(i, e.impact / 12, 220); });
       const [a, b] = race.cars;

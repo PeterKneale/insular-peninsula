@@ -95,6 +95,7 @@ def export(area: Area) -> Path:
             "wall": b.get("wall_colour") or _pick("w" + key, WALL_COLOURS),
             "roofColour": b.get("roof_colour") or _pick("r" + key, ROOF_COLOURS),
             "type": b.get("type"),
+            "roofShape": b.get("roof_shape"),
         })
 
     # Trees: scattered by ground type, clear of roads, buildings and water.

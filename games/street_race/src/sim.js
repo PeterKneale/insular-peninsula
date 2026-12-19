@@ -123,7 +123,29 @@ export class Race {
   constructor(scene, ground) {
     this.ground = ground;
     this.course = buildCourse(scene, ground);
+    this.setTrees(scene.trees || []);
     this.reset();
+  }
+
+  // Trees are solid cells (value 2) until knocked down.
+  setTrees(list) {
+    const g = this.ground;
+    this.trees = list.map(([x, z, , h]) => {
+      const cell = Math.floor(z) * g.W + Math.floor(x);
+      const max = CFG.treeHealthBase + CFG.treeHealthPerM * h;
+      return { x, z, cell, max, health: max, fallen: false };
+    });
+    this.treeAt = new Map();
+    this.trees.forEach((t, i) => { if (g.solid[t.cell] === 2) this.treeAt.set(t.cell, i); });
+  }
+
+  restoreTrees() {
+    for (const [cell, i] of this.treeAt) {
+      const t = this.trees[i];
+      t.health = t.max;
+      t.fallen = false;
+      this.ground.solid[cell] = 2;
+    }
   }
 
   reset() {
@@ -137,6 +159,7 @@ export class Race {
     this.winner = null;
     this.overAt = null;
     this.events = [];
+    if (this.trees) this.restoreTrees();
     for (const car of this.cars) this.settle(car);
   }
 
@@ -247,6 +270,17 @@ export class Race {
     }
     const n = [ox / len, oz / len];
     const vn = car.vx * n[0] + car.vz * n[1];
+    if (vn < 0 && this.hitTrees(car, hits, -vn)) {
+      // Every tree in the way gave way: plough on through.
+      const impact = -vn;
+      car.vx *= CFG.treeCarryOn;
+      car.vz *= CFG.treeCarryOn;
+      car.x = nx;
+      car.z = nz;
+      if (impact > CFG.wallThreshold) this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage * CFG.treeCarDamage, 'tree');
+      this.events.push({ type: 'crash', car: car.id, impact: impact * 0.6 });
+      return;
+    }
     if (vn < 0) {
       const impact = -vn;
       car.vx -= (1 + CFG.wallRestitution) * vn * n[0];
@@ -263,6 +297,33 @@ export class Race {
       car.x += n[0] * 0.15;
       car.z += n[1] * 0.15;
     }
+  }
+
+  // Damages the trees among the hit cells; true when the hits were only trees and all of them fell.
+  hitTrees(car, hits, impact) {
+    const W = this.ground.W, hitTrees = new Set();
+    let other = false;
+    for (const [px, pz] of hits) {
+      const i = this.treeAt.get(Math.floor(pz) * W + Math.floor(px));
+      if (i === undefined || this.trees[i].fallen) other = true;
+      else hitTrees.add(i);
+    }
+    if (!hitTrees.size || impact <= CFG.treeThreshold) return false;
+    let allFell = true;
+    for (const i of hitTrees) {
+      const t = this.trees[i];
+      t.health = Math.max(0, t.health - impact * CFG.treeDamage);
+      if (t.health > 0) {
+        allFell = false;
+        this.events.push({ type: 'treehit', tree: i, car: car.id, impact, health: t.health / t.max });
+        continue;
+      }
+      t.fallen = true;
+      this.ground.solid[t.cell] = 0;
+      const s = Math.hypot(car.vx, car.vz) || 1;
+      this.events.push({ type: 'treefall', tree: i, car: car.id, impact, dx: car.vx / s, dz: car.vz / s });
+    }
+    return allFell && !other;
   }
 
   bump(a, b) {
