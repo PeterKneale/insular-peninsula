@@ -1,12 +1,16 @@
 # Street Race todo
 
 ## Doing
-- [ ] School bus (stops at bus stops) and fire truck (lights and siren) in the traffic
+- [ ] Home icon at the start / finish
+- [ ] Fence across the front of the school with an open gate in the middle
 
 ## Next
 - [ ] People notice cars coming from further away and run out of the way, not just a last-second jump
 - [ ] Optional third and fourth players (four-way split screen)
 - [ ] More Manly Dam signage
+- [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
+- [ ] Extend the map about 2 km further out in every direction
+- [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure"
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
@@ -17,6 +21,9 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Police cars that chase you after crashes or near misses with people; caught means pull over, "Naughty!" and respawn
+- [x] Keyboard controls work alongside controllers, with every key listed on screen
+- [x] School buses that stop at bus stops, and fire trucks with lights and siren
 - [x] school cafe beside the school sign, with a barbecue selling bacon and egg rolls
 - [x] Hillside buildings no longer sink into the ground at the uphill end
 - [x] Split-screen race on the drive route with damage, checkpoints and finish

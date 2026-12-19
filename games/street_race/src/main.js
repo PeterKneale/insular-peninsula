@@ -245,7 +245,7 @@ function frame(now) {
   });
   course3d.update(race.cars);
   syncNpcModels();
-  const trucks = race.npcs.filter(n => n.spec.siren && n.wrecked <= 0);
+  const trucks = race.npcs.filter(n => (n.spec.siren || n.chase != null) && n.wrecked <= 0);
   race.cars.forEach((c, i) => {
     const d = Math.min(Infinity, ...trucks.map(n => Math.hypot(n.x - c.x, n.z - c.z)));
     sound.siren(i, paused || selecting ? 0 : Math.max(0, 1 - d / 160) ** 1.5);
@@ -253,7 +253,12 @@ function frame(now) {
   if (!paused) for (const n of race.npcs) emitDamage(n, dt);
   if (!paused) for (const p of smokeSources) if (Math.random() < dt * 5) particles.emit(p.x, p.y, p.z, 'bbq');
   const movers = [...race.cars, ...race.npcs];
-  for (const p of people?.update(paused ? 0 : dt, movers) || []) sound.tone(nearestSeat(p.x, p.z), 700, 0.08, 'triangle', 0.05);
+  const seen = race.events.length;
+  for (const p of people?.update(paused ? 0 : dt, movers) || []) {
+    sound.tone(nearestSeat(p.x, p.z), 700, 0.08, 'triangle', 0.05);
+    if (!p.scaredBy?.npc && p.scaredBy?.speed > CFG.scareSpeed) race.offence(p.scaredBy, 'people');
+  }
+  handleEvents(race.events.splice(seen));
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
     const d = race.cars.map(c => Math.hypot(c.x - b.x, c.z - b.z));
     sound.squawk(d[0] < d[1] ? 0 : 1);
@@ -330,17 +335,27 @@ function handleEvents(events) {
       sound.crash(seat, e.npc ? e.impact * 0.6 : e.impact);
       if (!e.npc) controls.rumble(e.car, e.impact / 15, 180);
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
+    } else if (e.type === 'wanted') {
+      flash(e.car, e.why === 'people' ? 'POLICE! Mind the people' : 'POLICE!', '#4da3ff');
+      sound.tone(e.car, 520, 0.25, 'square', 0.08);
+      controls.rumble(e.car, 0.5, 300);
+    } else if (e.type === 'busted') {
+      sound.tone(e.car, 180, 0.5, 'sawtooth', 0.1);
+      controls.rumble(e.car, 0.8, 500);
+    } else if (e.type === 'escaped') {
+      flash(e.car, 'GOT AWAY!', '#7dff8a');
     } else if (e.type === 'treehit' || e.type === 'treefall') {
-      const car = race.cars[e.car], t = race.trees[e.tree], y = ground.heightAt(t.x, t.z);
+      const car = carById(e.car), t = race.trees[e.tree], y = ground.heightAt(t.x, t.z);
+      const seat = e.car < 100 ? e.car : nearestSeat(t.x, t.z);
       const s = Math.hypot(car.vx, car.vz) || 1, [hx, hz] = fwd(car.heading);
       const [dx, dz] = e.type === 'treefall' ? [e.dx, e.dz] : s > 0.5 ? [car.vx / s, car.vz / s] : [hx, hz];
       for (let k = 0; k < (e.type === 'treefall' ? 24 : 10); k++) particles.emit(t.x, y + 4 + Math.random() * 4, t.z, 'leaf');
-      sound.crash(e.car, e.impact * 0.7);
-      controls.rumble(e.car, e.impact / 15, 200);
+      sound.crash(seat, e.impact * 0.7);
+      if (e.car < 100) controls.rumble(e.car, e.impact / 15, 200);
       if (e.type === 'treefall') {
         fallDirs.set(e.tree, [dx, dz]);
         treeView?.fell(e.tree, dx, dz);
-        flash(e.car, 'TIMBER!', '#9be36a');
+        if (e.car < 100) flash(e.car, 'TIMBER!', '#9be36a');
       } else {
         treeView?.hit(e.tree, dx, dz, e.impact, e.health);
       }
@@ -465,12 +480,13 @@ function makeHud(i) {
     <div class="place"></div>
     <div class="arrow"></div><div class="dist"></div>
     <div class="flash"></div>
+    <div class="wanted" style="display:none"></div>
     <div class="select"></div>
     <div class="stats"><div class="speed"></div><div class="bar"><div></div></div><div class="boost"><div></div><span>BOOST</span></div><div class="cp"></div><div class="time"></div></div>
     <canvas class="mini" width="220" height="200"></canvas>`;
   document.body.appendChild(el);
   const q = s => el.querySelector(s);
-  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'),
+  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'), wanted: q('.wanted'),
     speed: q('.speed'), select: q('.select'), bar: q('.bar div'), boost: q('.boost div'), boostBox: q('.boost'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
 }
 
@@ -526,7 +542,14 @@ function updateHud(i, car, input) {
     hud.flash.textContent = `WRECKED! Back in ${Math.ceil(car.wrecked)}`;
     hud.flash.style.color = '#ff5040';
     hud.flash.style.opacity = 1;
+  } else if (car.busted > 0) {
+    hud.flash.innerHTML = 'Naughty!<small>Pulled over by the police</small>';
+    hud.flash.style.color = '#ff6fb0';
+    hud.flash.style.opacity = 1;
   }
+  hud.wanted.style.display = car.wanted > 0 ? '' : 'none';
+  hud.wanted.className = `wanted${Math.floor(performance.now() / 250) % 2 ? ' alt' : ''}`;
+  if (car.wanted > 0) hud.wanted.textContent = `POLICE CHASE · ${Math.ceil(car.wanted)}`;
 
   const cp = cps[Math.min(car.next, cps.length - 1)];
   const bearing = Math.atan2(cp.x - car.x, -(cp.z - car.z)) - car.heading;
@@ -562,8 +585,9 @@ function drawMinimap(canvas, i) {
   x.beginPath();
   x.arc(cp.x * s, cp.z * s, 6, 0, Math.PI * 2);
   x.stroke();
-  x.fillStyle = '#c8c8c8';
+  const blink = Math.floor(performance.now() / 250) % 2;
   for (const n of race.npcs) {
+    x.fillStyle = n.chase != null ? (blink ? '#ff3030' : '#3070ff') : n.spec.police ? '#3070ff' : '#c8c8c8';
     x.beginPath();
     x.arc(n.x * s, n.z * s, 2.5, 0, Math.PI * 2);
     x.fill();

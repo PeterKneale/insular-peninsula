@@ -373,6 +373,10 @@ const CAR_SHAPES = {
   van: [[1.95, 1.75, 4.7, 0, 1.2, 0, 'body'], [1.8, 0.6, 0.06, 0, 1.6, -2.36, 'glass'], [1.99, 0.5, 1.0, 0, 1.6, -1.6, 'glass'],
     [1.99, 0.18, 3.2, 0, 1.25, 0.6, 'stripe'], [0.06, 0.06, 3.2, -0.8, 2.12, 0.5, 'chrome'], [0.06, 0.06, 3.2, 0.8, 2.12, 0.5, 'chrome'],
     [1.66, 0.05, 0.06, 0, 2.12, -1.0, 'chrome'], [1.66, 0.05, 0.06, 0, 2.12, 2.0, 'chrome'], [0.42, 0.04, 2.6, 0.45, 2.17, 0.5, 'chrome']],
+  police: [[1.9, 0.55, 4.2, 0, 0.62, 0, 'body'], [1.62, 0.5, 2.0, 0, 1.12, 0.25, 'body'], [1.66, 0.38, 1.7, 0, 1.12, 0.25, 'glass'],
+    [1.92, 0.18, 4.22, 0, 0.66, 0, 'blue'], [0.04, 0.3, 1.5, -0.97, 0.66, 0.1, 'policeSign'], [0.04, 0.3, 1.5, 0.97, 0.66, 0.1, 'policeSign'],
+    [1.25, 0.1, 0.32, 0, 1.42, 0.2, 'dark'], [0.58, 0.14, 0.3, -0.31, 1.53, 0.2, 'flashR'], [0.58, 0.14, 0.3, 0.31, 1.53, 0.2, 'flashB'],
+    [1.6, 0.12, 0.06, 0, 0.62, -2.12, 'chrome'], [1.7, 0.3, 0.1, 0, 0.55, -2.16, 'dark']],
   bus: [[2.5, 2.7, 11, 0, 1.75, 0, 'body'], [2.54, 0.85, 8.6, 0, 2.35, 0.8, 'glass'], [2.3, 1.1, 0.06, 0, 2.2, -5.52, 'glass'],
     [2.4, 0.08, 10.6, 0, 3.14, 0, 'stripe'], [2.52, 0.3, 11.02, 0, 0.55, 0, 'dark'], [1.6, 0.4, 0.04, 0, 2.95, -5.53, 'busSign'],
     [1.6, 0.4, 0.04, 0, 2.95, 5.53, 'busSign'], [0.25, 0.18, 0.08, -1.0, 3.0, -5.55, 'flashA'], [0.25, 0.18, 0.08, 1.0, 3.0, -5.55, 'flashA'],
@@ -392,6 +396,20 @@ function busSignTex() {
     x.fillStyle = '#ffe14a'; x.fillRect(0, 0, 256, 64);
     x.fillStyle = '#111'; x.font = 'bold 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.fillText('SCHOOL BUS', 128, 34);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function policeTex() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 48;
+  const x = c.getContext('2d');
+  if (x) {
+    x.fillStyle = '#1f3f9a'; x.fillRect(0, 0, 256, 48);
+    x.fillStyle = '#fff'; x.font = 'bold 34px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('POLICE', 128, 26);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -432,16 +450,25 @@ export class CarModel {
       flashB: new THREE.MeshBasicMaterial({ color: 0x000055 }),
       flashA: new THREE.MeshBasicMaterial({ color: 0x553300 }),
     };
-    if (type === 'bus') this.mats.busSign = new THREE.MeshLambertMaterial({ map: busSignTex() });
+    this.addMats(type);
     this.group = new THREE.Group();
     scene3.add(this.group);
     this.setType(type);
   }
 
+  addMats(type) {
+    const m = this.mats;
+    if (type === 'bus') m.busSign ??= new THREE.MeshLambertMaterial({ map: busSignTex() });
+    if (type === 'police') {
+      m.blue ??= new THREE.MeshLambertMaterial({ color: 0x1f3f9a });
+      m.policeSign ??= new THREE.MeshLambertMaterial({ map: policeTex() });
+    }
+  }
+
   setType(type) {
     if (type === this.type) return;
     this.type = type;
-    if (type === 'bus' && !this.mats.busSign) this.mats.busSign = new THREE.MeshLambertMaterial({ map: busSignTex() });
+    this.addMats(type);
     const g = this.group, m = this.mats;
     for (const c of [...g.children]) { g.remove(c); c.geometry?.dispose(); }
     const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.receiveShadow = true; g.add(o); return o; };
@@ -487,12 +514,11 @@ export class CarModel {
     g.rotateY(-car.heading);
     g.rotateX(car.pitch);
     g.rotateZ(car.roll + a);
-    // Emergency lights: red and blue alternate on the fire truck, amber on a stopped bus.
+    // Emergency lights: red and blue alternate on the fire truck and chasing police, amber on a stopped bus.
     const t = performance.now() / 1000, on = Math.floor(t * 4) % 2 === 0, m = this.mats;
-    if (car.spec?.siren && car.wrecked <= 0) {
-      m.flashR.color.setHex(on ? 0xff2020 : 0x330000);
-      m.flashB.color.setHex(on ? 0x000a33 : 0x2060ff);
-    }
+    const lit = (car.spec?.siren || car.chase != null) && car.wrecked <= 0;
+    m.flashR.color.setHex(lit && on ? 0xff2020 : 0x330000);
+    m.flashB.color.setHex(lit && !on ? 0x2060ff : 0x000a33);
     m.flashA.color.setHex(car.dwell > 0 && on ? 0xffb020 : 0x553300);
     const wear = car.wrecked > 0 ? 1 : 1 - car.health / 100;
     this.body.color.copy(this.colour).lerp(new THREE.Color(0x2a2522), wear * 0.75);

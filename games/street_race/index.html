@@ -43,6 +43,9 @@
   .dist { position: absolute; top: 110px; left: 0; right: 0; text-align: center; font-weight: 700; text-shadow: 0 1px 3px #000; }
   .mini { position: absolute; right: 12px; bottom: 12px; border-radius: 8px; border: 2px solid rgba(255,255,255,.7); background: #222; }
   .flash { position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-size: 40px; font-weight: 900; text-shadow: 0 3px 8px #000; opacity: 0; transition: opacity .3s; }
+  .flash small { display: block; font-size: 18px; font-weight: 700; color: #fff; }
+  .wanted { position: absolute; top: 140px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 6px; font-weight: 900; font-size: 15px; letter-spacing: 1px; background: #c8102e; text-shadow: 0 1px 2px #000; }
+  .wanted.alt { background: #1f4fd0; }
   .street { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-weight: 800; font-size: 17px; letter-spacing: .5px; text-shadow: 0 1px 3px #000; }
   #toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .4s; pointer-events: none; z-index: 5; }
   .who { position: absolute; top: 40px; left: 14px; font-size: 12px; opacity: .8; text-shadow: 0 1px 2px #000; }
@@ -64,7 +67,8 @@
 <div class="divider"></div>
 <div id="centre"></div>
 <div id="toast"></div>
-<div id="hint">Triggers: gas and brake · Left stick: steer · A: handbrake · X: boost · B: horn · Y: back to last checkpoint · Menu: pause · View: swap players</div>
+<div id="hint">Pad: triggers gas/brake · stick steer · A handbrake · X boost · B horn · Y last checkpoint · Menu pause<br>
+Keys P1: WASD · Space handbrake · E boost · Q horn · R checkpoint · 1 start &nbsp; P2: arrows · . handbrake · right Shift boost · / horn · , checkpoint · 2 start &nbsp; Enter: both start · Tab: swap · 1 or 2 also pauses</div>
 <div id="loading">Loading the neighbourhood…</div>
 <script type="module" src="src/main.js"></script>
 </body>

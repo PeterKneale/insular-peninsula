@@ -120,13 +120,96 @@ export class RoadGraph {
     return [vx + mx * k, vz + mz * k];
   }
 
+  // Shortest way along road centrelines from one spot to another, as [x, z] points.
+  route(ax, az, bx, bz) {
+    if (!this.nodes) {
+      this.nodes = [...this.at.keys()].map(k => k.split(',').map(Number));
+      this.index = new Map(this.nodes.map(([x, z], i) => [key(x, z), i]));
+      this.adj = this.nodes.map(([x, z]) => (this.at.get(key(x, z)) || []).map(o => {
+        const [nx, nz] = this.roads[o.ri].points[o.i + o.dir];
+        return [this.index.get(key(nx, nz)), Math.hypot(nx - x, nz - z)];
+      }));
+    }
+    const near = (x, z) => {
+      let best = 0, bd = Infinity;
+      this.nodes.forEach(([nx, nz], i) => { const d = (nx - x) ** 2 + (nz - z) ** 2; if (d < bd) { bd = d; best = i; } });
+      return best;
+    };
+    const s = near(ax, az), t = near(bx, bz), n = this.nodes.length;
+    const dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), heap = [[0, s]];
+    dist[s] = 0;
+    while (heap.length) {
+      const [d, u] = heapPop(heap);
+      if (d > dist[u]) continue;
+      if (u === t) break;
+      for (const [v, w] of this.adj[u]) if (d + w < dist[v]) { dist[v] = d + w; prev[v] = u; heapPush(heap, [d + w, v]); }
+    }
+    if (dist[t] === Infinity) return [];
+    const path = [];
+    for (let u = t; u >= 0; u = prev[u]) path.push(this.nodes[u]);
+    return path.reverse();
+  }
+
+  // Nearest lane on the main network for an NPC that left it, facing the way it points.
+  attach(npc, rnd) {
+    const main = this.mainNetwork(), [hx, hz] = fwd(npc.heading);
+    let best = null;
+    this.roads.forEach((r, ri) => {
+      if (!main.has(ri)) return;
+      for (let i = 0; i + 1 < r.points.length; i++) {
+        const [x0, z0] = r.points[i], [x1, z1] = r.points[i + 1];
+        if (!this.usable(x0, z0) || !this.usable(x1, z1)) continue;
+        const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((npc.x - x0) * dx + (npc.z - z0) * dz) / l2));
+        const d = Math.hypot(npc.x - x0 - dx * t, npc.z - z0 - dz * t);
+        if (!best || d < best.d) best = { d, ri, i, t, along: dx * hx + dz * hz };
+      }
+    });
+    if (!best) return false;
+    const e = best.along >= 0 ? { ri: best.ri, i: best.i, dir: 1 } : { ri: best.ri, i: best.i + 1, dir: -1 };
+    const [, , len] = this.dir(e);
+    npc.edge = e;
+    npc.next = this.next(e, rnd, goalOf(npc, this));
+    npc.from = this.start(e);
+    npc.s = len * (e.dir === 1 ? best.t : 1 - best.t);
+    npc.knocked = 0;
+    return true;
+  }
+
   start(e) {
     const r = this.roads[e.ri], [x, z] = r.points[e.i], [dx, dz] = this.dir(e), off = this.offset(e);
     return [x + dz * off, z - dx * off];
   }
 }
 
-const SPECIAL_COLOURS = { bus: 0xf2c21b, firetruck: 0xc8102e };
+function heapPush(h, item) {
+  h.push(item);
+  for (let i = h.length - 1; i > 0;) {
+    const p = (i - 1) >> 1;
+    if (h[p][0] <= h[i][0]) break;
+    [h[p], h[i]] = [h[i], h[p]];
+    i = p;
+  }
+}
+
+function heapPop(h) {
+  const top = h[0], last = h.pop();
+  if (h.length) {
+    h[0] = last;
+    for (let i = 0; ;) {
+      const l = 2 * i + 1, r = l + 1;
+      let m = i;
+      if (l < h.length && h[l][0] < h[m][0]) m = l;
+      if (r < h.length && h[r][0] < h[m][0]) m = r;
+      if (m === i) break;
+      [h[m], h[i]] = [h[i], h[m]];
+      i = m;
+    }
+  }
+  return top;
+}
+
+const SPECIAL_COLOURS = { bus: 0xf2c21b, firetruck: 0xc8102e, police: 0xf4f6f8 };
 
 export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types) {
   const edges = [];
@@ -153,7 +236,8 @@ export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types) {
       id: 100 + npcs.length, npc: true, spec: carSpec(type), type,
       colour: SPECIAL_COLOURS[type] ?? TRAFFIC.colours[npcs.length % TRAFFIC.colours.length],
       x, z, y: 0, heading: h, vx: 0, vz: 0, speed: TRAFFIC.cruise * 0.6, pitch: 0, roll: 0,
-      health: 100, wrecked: 0, finishTime: null, edge: e, knocked: 0,
+      health: 100, wrecked: 0, finishTime: null, edge: e, knocked: 0, chase: null,
+      boostCharge: 0, boosting: 0, air: 0, vy: 0, rollAngle: 0, rollV: 0,
     });
     const n = npcs[npcs.length - 1];
     n.next = graph.next(e, rnd, goalOf(n, graph));
@@ -211,6 +295,10 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
       want = Math.min(want, free > 0.5 ? Math.sqrt(2 * TRAFFIC.brake * 0.5 * free) : 0);
     }
   }
+  if (npc.hold > 0) {
+    npc.hold -= dt;
+    want = 0;
+  }
   // Buses pull up at stops they reach along their lane.
   if (npc.spec.id === 'bus') {
     if (npc.dwell > 0) {
@@ -255,7 +343,7 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
   }
 
   // Stuck with a clear wish to move: turn around.
-  npc.stuck = npc.speed < 0.5 && want > 3 && !(npc.dwell > 0) ? (npc.stuck || 0) + dt : 0;
+  npc.stuck = npc.speed < 0.5 && want > 3 && !(npc.dwell > 0) && !(npc.hold > 0) ? (npc.stuck || 0) + dt : 0;
   if (npc.stuck > 3) {
     npc.edge = { ri: npc.edge.ri, i: npc.edge.i + npc.edge.dir, dir: -npc.edge.dir };
     npc.next = graph.next(npc.edge, rnd);

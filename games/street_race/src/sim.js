@@ -118,6 +118,8 @@ export class Car {
     this.rollAngle = 0;
     this.rollV = 0;
     this.upsideTime = 0;
+    this.wanted = 0;
+    this.busted = 0;
   }
 
   place(x, z, heading) {
@@ -182,8 +184,9 @@ export class Race {
     if (this.trees) this.restoreTrees();
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const types = this.trafficCount ? ['bus', 'firetruck', ...TRAFFIC.types] : [];
-    this.npcs = spawnTraffic(this.graph, this.trafficCount ? this.trafficCount + 2 : 0, this.keepClear(), this.rnd, types);
+    const special = ['bus', 'firetruck', 'police', 'police'];
+    const types = [...special, ...Array.from({ length: this.trafficCount }, (_, i) => TRAFFIC.types[i % TRAFFIC.types.length])];
+    this.npcs = spawnTraffic(this.graph, this.trafficCount ? types.length : 0, this.keepClear(), this.rnd, types);
     for (const n of this.npcs) this.settle(n);
     for (const car of this.cars) this.settle(car);
   }
@@ -206,6 +209,11 @@ export class Race {
         if (n.wrecked <= 0) this.replaceNpc(n);
         continue;
       }
+      if (n.chase !== null) {
+        this.pursue(n, dt);
+        this.settle(n);
+        continue;
+      }
       const hit = driveNpc(n, this.graph, all.filter(o => o !== n), dt, this.rnd, blocked);
       if (hit > CFG.wallThreshold) {
         this.damage(n, (hit - CFG.wallThreshold) * CFG.wallDamage, 'wall');
@@ -214,6 +222,79 @@ export class Race {
       this.settle(n);
     }
     for (const car of this.cars) for (const n of this.npcs) this.bump(car, n);
+  }
+
+  // A player crashed into traffic or made someone jump clear: nearby police give chase.
+  offence(car, why) {
+    if (car.npc || car.busted > 0 || car.wrecked > 0 || this.state !== 'racing') return;
+    const fresh = car.wanted <= 0;
+    car.wanted = CFG.wantedTime;
+    for (const n of this.npcs) {
+      if (!n.spec.police || n.wrecked > 0 || n.chase !== null) continue;
+      if (Math.hypot(n.x - car.x, n.z - car.z) < CFG.chaseRange) { n.chase = car.id; n.route = null; }
+    }
+    if (fresh) this.events.push({ type: 'wanted', car: car.id, why });
+  }
+
+  bust(car) {
+    car.busted = CFG.bustedTime;
+    car.wanted = 0;
+    car.boosting = 0;
+    this.events.push({ type: 'busted', car: car.id });
+  }
+
+  release(cop, caught = false) {
+    cop.chase = null;
+    cop.route = null;
+    if (caught) {
+      cop.vx = cop.vz = cop.speed = 0;
+      cop.hold = CFG.bustedTime;
+    }
+    if (!this.graph.attach(cop, this.rnd)) cop.wrecked = 0.01;
+  }
+
+  // Police drive with the same physics as players, along the roads until they can see their target.
+  pursue(cop, dt) {
+    const t = this.cars[cop.chase];
+    if (!t || t.wanted <= 0 || t.busted > 0 || t.wrecked > 0 || Math.hypot(t.x - cop.x, t.z - cop.z) > CFG.chaseRange * 1.4) {
+      this.release(cop);
+      return;
+    }
+    const d = Math.hypot(t.x - cop.x, t.z - cop.z);
+    if (d < CFG.catchDist) {
+      this.bust(t);
+      this.release(cop, true);
+      return;
+    }
+    cop.replan = (cop.replan || 0) - dt;
+    if (!cop.route || cop.replan <= 0) {
+      cop.route = this.graph.route(cop.x, cop.z, t.x, t.z);
+      cop.replan = 1.2;
+    }
+    const r = cop.route, passed = () => r.length > 1 && (cop.x - r[0][0]) * (r[1][0] - r[0][0]) + (cop.z - r[0][1]) * (r[1][1] - r[0][1]) > 0;
+    while (r.length && (Math.hypot(r[0][0] - cop.x, r[0][1] - cop.z) < 9 || passed())) r.shift();
+    const lead = Math.min(d / 25, 0.8);
+    let [ax, az] = this.clearLine(cop.x, cop.z, t.x, t.z) || !cop.route.length ? [t.x + t.vx * lead, t.z + t.vz * lead] : cop.route[0];
+    const diff = wrap(Math.atan2(ax - cop.x, -(az - cop.z)) - cop.heading);
+    const input = { steer: Math.max(-1, Math.min(1, diff * 2.5)), throttle: 1, brake: 0 };
+    const want = Math.abs(diff) > 1 ? 7 : Math.abs(diff) > 0.4 ? 13 : 40;
+    if (cop.speed > want + 2) { input.throttle = 0; input.brake = 1; }
+    cop.stuck = cop.speed < 1.5 && !cop.reversing ? (cop.stuck || 0) + dt : 0;
+    if (cop.stuck > 1) { cop.reversing = 1.2; cop.stuck = 0; }
+    if (cop.reversing > 0) {
+      cop.reversing -= dt;
+      Object.assign(input, { throttle: 0, brake: 1, steer: -input.steer });
+    }
+    if (cop.knocked > 0) cop.knocked -= dt;
+    this.traction(cop, input, dt);
+    this.move(cop, dt);
+  }
+
+  clearLine(x0, z0, x1, z1) {
+    const d = Math.hypot(x1 - x0, z1 - z0);
+    if (d > 60) return false;
+    for (let s = 2; s < d; s += 2) if (this.ground.blocked(x0 + (x1 - x0) * s / d, z0 + (z1 - z0) * s / d)) return false;
+    return true;
   }
 
   replaceNpc(old) {
@@ -233,6 +314,7 @@ export class Race {
       this.events.push({ type: 'go' });
     }
     const live = this.state !== 'countdown';
+    for (const car of this.cars) if (car.wanted > 0 && (car.wanted -= dt) <= 0) this.events.push({ type: 'escaped', car: car.id });
     this.cars.forEach((car, i) => this.drive(car, inputs[i] || {}, live ? dt : 0, dt));
     if (live) this.bump(this.cars[0], this.cars[1]);
     if (this.npcs.length) this.stepTraffic(dt);
@@ -258,6 +340,15 @@ export class Race {
       car.frozen -= realDt;
       return;
     }
+    if (car.busted > 0) {
+      car.busted -= realDt;
+      if (car.busted <= 0) {
+        this.respawn(car, false);
+        car.frozen = CFG.resetFreeze;
+        return;
+      }
+      input = { brake: car.speed > 0.5 ? 1 : 0, steer: car.speed > 2 ? -0.3 : 0 };
+    }
     if (input.reset && dt > 0) {
       this.respawn(car, false);
       car.frozen = CFG.resetFreeze;
@@ -274,6 +365,11 @@ export class Race {
       this.traction(car, input, dt);
     }
 
+    this.move(car, dt);
+    if (this.ground.isWater(car.x, car.z)) this.damage(car, CFG.waterDamage * dt, 'water');
+  }
+
+  move(car, dt) {
     const nx = car.x + car.vx * dt, nz = car.z + car.vz * dt;
     const hits = this.footprintHits(nx, nz, car.heading);
     if (hits.length) {
@@ -282,7 +378,6 @@ export class Race {
       car.x = nx;
       car.z = nz;
     }
-    if (this.ground.isWater(car.x, car.z)) this.damage(car, CFG.waterDamage * dt, 'water');
     car.speed = Math.hypot(car.vx, car.vz);
   }
 
@@ -426,7 +521,7 @@ export class Race {
       car.x = nx;
       car.z = nz;
       if (impact > CFG.wallThreshold) this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage * CFG.treeCarDamage, 'tree');
-      this.events.push({ type: 'crash', car: car.id, impact: impact * 0.6 });
+      this.events.push({ type: 'crash', car: car.id, impact: impact * 0.6, npc: !!car.npc });
       return;
     }
     if (vn < 0) {
@@ -437,7 +532,7 @@ export class Race {
       car.vz *= 0.85;
       if (impact > CFG.wallThreshold) {
         this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage, 'wall');
-        this.events.push({ type: 'crash', car: car.id, impact });
+        this.events.push({ type: 'crash', car: car.id, impact, npc: !!car.npc });
       }
     }
     // Stay put, or ease out if already overlapping (spawned or pushed into a wall).
@@ -516,6 +611,10 @@ export class Race {
     b.vx -= j / mb * n[0]; b.vz -= j / mb * n[1];
     const impact = -vrel;
     if (impact <= CFG.bumpThreshold) return;
+    for (const [p, o] of [[a, b], [b, a]]) {
+      if (p.npc || !o.npc) continue;
+      if (o.chase === p.id) { this.bust(p); this.release(o, true); } else this.offence(p, 'crash');
+    }
     const base = (impact - CFG.bumpThreshold) * CFG.bumpDamage;
     const nose = (car, towardOther) => {
       const [fx, fz] = fwd(car.heading);

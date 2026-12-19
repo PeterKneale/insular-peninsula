@@ -114,6 +114,7 @@ export class People {
         const s = Math.hypot(threat.vx, threat.vz) || 1, sx = -threat.vz / s, sz = threat.vx / s;
         const side = (p.x - threat.x) * sx + (p.z - threat.z) * sz >= 0 ? 1 : -1;
         p.mode = 'dodge';
+        p.scaredBy = threat;
         p.hop = 0;
         p.from = [p.x, p.z];
         p.dodgeTo = [p.x + sx * side * 3.2, p.z + sz * side * 3.2];

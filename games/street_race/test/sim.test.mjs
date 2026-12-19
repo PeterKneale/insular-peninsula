@@ -290,7 +290,8 @@ const aimAt = (car, t, back) => {
   const n = race.npcs.filter(c => c.wrecked <= 0 && !c.spec.length).sort((a, b) => left(b) - left(a))[0];
   const [fx, fz] = fwd(n.heading), ahead = Math.min(25, left(n) - 4);
   car.place(n.x + fx * ahead, n.z + fz * ahead, n.heading);
-  const ev = run(race, [{}, {}], 3);
+  car.frozen = 4;
+  const ev = run(race, [{}, {}], 4);
   const gap = Math.hypot(car.x - n.x, car.z - n.z);
   check('traffic stops behind a stopped car', !ev.some(e => e.type === 'bump' && e.cars.includes(n.id)) && gap > CFG.carLength && gap < 20 && n.speed < 0.5,
     `gap ${gap.toFixed(1)} m, npc ${n.speed.toFixed(1)} m/s, placed ${ahead.toFixed(1)} m ahead, knocked ${n.knocked.toFixed(1)}`);
@@ -304,6 +305,24 @@ const aimAt = (car, t, back) => {
   car.vx = cx * 18; car.vz = cz * 18;
   const ev2 = run(race, [{ throttle: 1 }, {}], 0.8);
   check('ramming traffic damages it', m.health < 100 && ev2.some(e => e.type === 'bump' && e.npc), `npc health ${m.health.toFixed(0)}`);
+
+  // Ramming traffic sets the police on you; they catch a car that waits, which pulls over and starts again.
+  const cops = race.npcs.filter(c => c.spec.police);
+  check('police patrol in the traffic', cops.length === 2);
+  check('crashing into traffic sends police after you', ev2.some(e => e.type === 'wanted' && e.car === 0) && cops.some(c => c.chase === 0),
+    `${cops.filter(c => c.chase === 0).length} chasing`);
+  const d0 = Math.min(...cops.map(c => Math.hypot(c.x - car.x, c.z - car.z)));
+  let caughtAt = null, track = [];
+  const ev3 = run(race, r => {
+    if (caughtAt === null && r.events.some(e => e.type === 'busted')) caughtAt = r.clock;
+    track.push(...cops.filter(c => c.chase === 0).map(c => ground.blocked(c.x, c.z)));
+    return [{ brake: 1 }, {}];
+  }, 60);
+  const busted = ev3.find(e => e.type === 'busted' && e.car === 0);
+  check('police catch you', !!busted, `from ${d0.toFixed(0)} m${caughtAt !== null ? ` in ${caughtAt.toFixed(0)} s of race clock` : ''}`);
+  check('chasing police stay out of buildings', !track.some(Boolean));
+  check('caught: you pull over and respawn', ev3.some(e => e.type === 'respawn' && e.car === 0) && car.busted <= 0 && car.wanted <= 0);
+  check('police go back to patrolling', cops.every(c => c.chase === null));
 }
 
 process.exit(failed ? 1 : 0);
