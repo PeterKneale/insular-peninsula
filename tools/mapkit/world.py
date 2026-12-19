@@ -77,6 +77,7 @@ ROAD_WIDTH_M = {
     "pedestrian": 4, "track": 3, "footway": 2, "path": 1.5, "cycleway": 2, "bridleway": 2, "steps": 2,
 }
 LANE_M, MEDIAN_M = 3.2, 2.0
+FLOWING = {"river", "stream", "canal", "ditch", "drain", "stream_pool", "rapids"}
 DUAL_TYPES = {"motorway", "trunk", "primary", "secondary"}
 CROSSING_TYPES = {"trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street",
                   "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
@@ -284,12 +285,14 @@ def build(area: Area) -> Path:
             styled.append((st[0], -extent, st[1], a))
     styled.sort(key=lambda s: (s[0], s[1]))
     water_masks = []
+    lakes = Image.new("I", (size, size), 0)
     for _, _, mat, a in styled:
         mk = ras.mask(a.rings, a.holes)
         if mk:
             surface.paste(mat, mk[0], mk[1])
-            if mat == M["water"]:
+            if mat == M["water"] and a.tags.get("water") not in FLOWING and a.tags.get("waterway") != "riverbank":
                 water_masks.append(mk)
+                lakes.paste(len(water_masks), mk[0], mk[1])
 
     # Sea and anything at sea level in the elevation data.
     sea = elev <= 0.3
@@ -402,12 +405,12 @@ def build(area: Area) -> Path:
     structure = np.zeros_like(ground)
     structure[has] = np.clip(roof[ids[has]] - ground[has], 0, 255)
 
-    # Flatten each water body to its lowest ground so it reads as a level surface.
+    # Flatten each lake to its median ground (the elevation data has voids) so it reads as a level surface.
     for (x0, y0, x1, y1), mk in water_masks:
         wm = np.array(mk) > 0
         sub = ground[y0:y1, x0:x1]
         if wm.any():
-            sub[wm] = sub[wm].min()
+            sub[wm] = np.median(sub[wm])
 
     surf = np.array(surface, dtype=np.uint8)
 
@@ -450,6 +453,9 @@ def build(area: Area) -> Path:
     Image.fromarray(surf).save(out / "surface.png")
     Image.fromarray(structure.astype(np.uint8)).save(out / "structures.png")
     Image.fromarray(ids.astype(np.uint16)).save(out / "building_ids.png")
+    lake_ids = np.array(lakes, dtype=np.int32)
+    lake_ids[surf != M["water"]] = 0
+    Image.fromarray(lake_ids.astype(np.uint16)).save(out / "lake_ids.png")
     for name, obj in (("buildings", buildings), ("roads", roads_out), ("features", points_out),
                       ("barriers", barriers_out), ("captures", captures_out), ("medians", medians_out)):
         (out / f"{name}.json").write_text(json.dumps(obj, separators=(",", ":")))

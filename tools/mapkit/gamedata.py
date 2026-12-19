@@ -81,7 +81,10 @@ def export(area: Area) -> Path:
     W, H = c1 - c0, r1 - r0
 
     elev = terrain.elevation_grid(area)[r0:r1, c0:c1].astype(np.float64)
+    lakes = _lake_levels(world, elev, r0, r1, c0, c1)
     elev = _box_blur(elev, 3)
+    for mask, level in lakes:
+        elev[mask] = level
     base_m = float(elev.min())
     height = (elev - base_m).astype("<f4")
     surf = surf_all[r0:r1, c0:c1].copy()
@@ -135,7 +138,7 @@ def export(area: Area) -> Path:
         keep = np.where(detail.at_cells(cand[:, 1], cand[:, 0]), 1.0, FAR_TREE_KEEP)
         pick = cand[nprng.random(len(cand)) < dens * keep]
         for r, c in pick:
-            x, y = c + rng.random(), r + rng.random()
+            x, y = c + min(rng.random(), 0.99), r + min(rng.random(), 0.99)
             big = name == "forest_floor"
             trees.append([round(x, 2), round(y, 2), round(rng.uniform(1.8, 3.6 if big else 3.0), 2),
                           round(rng.uniform(7, 15 if big else 10), 1)])
@@ -254,6 +257,21 @@ def _props(features: list[dict], c0: int, r0: int, surf, solid, M) -> list[dict]
         out.append({"kind": kind, "x": round(x, 2), "z": round(z, 2), "yaw": round(math.radians(yaw), 3)})
         if kind != "shelter" and solid[int(z), int(x)] == 0:
             solid[int(z), int(x)] = 3
+    return out
+
+
+def _lake_levels(world: Path, elev, r0: int, r1: int, c0: int, c1: int) -> list:
+    """Sets each lake to its median elevation in place (the data has voids and noise); returns (mask, level) pairs."""
+    path = world / "lake_ids.png"
+    if not path.exists():
+        return []
+    ids = np.asarray(Image.open(path))[r0:r1, c0:c1]
+    out = []
+    for lake in np.unique(ids[ids > 0]):
+        mask = ids == lake
+        level = float(np.median(elev[mask]))
+        elev[mask] = level
+        out.append((mask, level))
     return out
 
 

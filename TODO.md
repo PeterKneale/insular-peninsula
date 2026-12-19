@@ -1,7 +1,7 @@
 # Street Race todo
 
 ## Doing
-- [ ] Ducks on Manly Dam, and a friendly lake monster in the water
+- [ ] Ducks on Manly Dam, water dragons on the banks and a friendly lake monster in the water
 
 ## Next
 - [ ] BUG: a bottomless hole in Manly Dam

@@ -37,7 +37,7 @@ def elevation_grid(area: Area) -> np.ndarray:
     """Ground elevation in metres for every voxel column, shape (rows, cols); row 0 is north."""
     cached = DATA / "terrain" / f"{area.name}_{area.size}_v2.npy"
     if cached.exists():
-        return np.load(cached)
+        return _fill_voids(np.load(cached))
     size, v, r = area.size, area.voxel_m, area.radius_m
     centres = (np.arange(size) + 0.5) * v
     lats, _ = area.proj.to_latlon(0.0, r - centres)
@@ -66,4 +66,44 @@ def elevation_grid(area: Area) -> np.ndarray:
     grid = np.maximum(grid, SEA_FLOOR_M)
     cached.parent.mkdir(parents=True, exist_ok=True)
     np.save(cached, grid)
+    return _fill_voids(grid)
+
+
+def _fill_voids(grid: np.ndarray, block: int = 8) -> np.ndarray:
+    """Fills sea-level pits that are not connected to the map edge (data voids) from the ground around them."""
+    low = grid <= 0.3
+    h, w = grid.shape
+    hb, wb = -(-h // block), -(-w // block)
+    pad = np.zeros((hb * block, wb * block), bool)
+    pad[:h, :w] = low
+    small = pad.reshape(hb, block, wb, block).any(axis=(1, 3))
+    reach = np.zeros_like(small)
+    reach[[0, -1], :] = small[[0, -1], :]
+    reach[:, [0, -1]] |= small[:, [0, -1]]
+    while True:
+        grown = reach.copy()
+        grown[1:] |= reach[:-1]; grown[:-1] |= reach[1:]; grown[:, 1:] |= reach[:, :-1]; grown[:, :-1] |= reach[:, 1:]
+        grown &= small
+        if (grown == reach).all():
+            break
+        reach = grown
+    voids = low & ~np.repeat(np.repeat(reach, block, 0), block, 1)[:h, :w]
+    if not voids.any():
+        return grid
+    grid = grid.copy()
+    ok = ~voids
+    for r in (4, 16, 64, 256):
+        if not voids.any():
+            break
+        num, den = _box_sum(np.where(ok, grid, 0), r), _box_sum(ok.astype(np.float64), r)
+        fill = voids & (den > 0)
+        grid[fill] = num[fill] / den[fill]
+        ok |= fill
+        voids &= ~fill
     return grid
+
+
+def _box_sum(a: np.ndarray, r: int) -> np.ndarray:
+    c = np.pad(a, ((r + 1, r), (r + 1, r))).cumsum(0).cumsum(1)
+    n = 2 * r + 1
+    return c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]
