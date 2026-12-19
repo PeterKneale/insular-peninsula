@@ -24,7 +24,8 @@
 - [x] Up to four players: controllers 3 and 4 press A to join; four-way split screen (three players get an overhead view in the spare corner)
 - [x] People spot cars about 2.5 s away and run clear of their path
 - [x] Detailed school bus (Sydney white, navy and sky blue, kerb-side door, destination sign) and fire truck (lockers, chequer band, chevrons, ladder, tandem axle)
-- [x] One player mode: lock in, then press A again to race solo in full screen with any controller or keys
+- [x] One player mode: lock in, then press Menu (or Enter) to race solo in full screen with any controller or keys
+- [x] Fix: players 3 and 4 who joined are always in the race; starting early is Menu, not a second A press
 - [x] Home icon over the start / finish and on the minimap
 - [x] School fence along the street front with an open gate (solid to cars; drive through the gate)
 - [x] Keyboard and controller help only on the car selection screen

@@ -332,7 +332,7 @@ function handleSelect(raw) {
       sound.tone(k, 330 + picks[seat] * 60, 0.06, 'square', 0.06);
     }
     selPrev[seat] = dir;
-    if ((s.a || s.start) && ready[seat]) {
+    if (s.start && ready[seat]) {
       go = true;
     } else if ((s.a || s.start) && !ready[seat]) {
       ready[seat] = true;
@@ -344,9 +344,9 @@ function handleSelect(raw) {
       restart();
     }
   });
-  // Everyone shown is ready, or a ready player pressed A again to go without the rest.
+  // Everyone shown is ready, or a ready player pressed Menu to go now; players 3 and 4 who joined always race.
   if (joined.every((j, seat) => !j || ready[seat]) || go) {
-    lineup = ready.flatMap((r, seat) => (r ? [seat] : []));
+    lineup = ready.flatMap((r, seat) => (r || (seat >= 2 && joined[seat]) ? [seat] : []));
     selecting = false;
     restart();
   }
@@ -739,7 +739,7 @@ function updateCentre(inputs) {
   if (selecting) {
     html = '<span style="font-size:52px">Choose your car</span>';
     const waiting = joined.some((j, s) => j && !ready[s]);
-    if (ready.some(Boolean) && waiting) html += '<small>Waiting for everyone to lock in · press A again to start without them</small>';
+    if (ready.some(Boolean) && waiting) html += '<small>Waiting for everyone to lock in · Menu (or Enter) to start now</small>';
     if ([2, 3].some(s => !joined[s] && controls.pads[s])) html += '<small>Players 3 and 4: press A on your controller to join</small>';
   } else if (race.state === 'countdown') {
     const n = Math.ceil(race.countdown);
