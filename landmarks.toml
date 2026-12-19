@@ -56,3 +56,9 @@ area_osm_way = 1212165264  # Manly Dam playground
 gate_toward_osm_way = 23051518
 fence_height = 1.2
 gate_width = 1.4
+
+[[critters]]
+kind = "wallaby"
+near_osm_way = 23051518
+within = 90
+count = 7

@@ -1,10 +1,9 @@
 # Street Race todo
 
 ## Doing
+- [ ] The actual dam wall at Manly Dam
 
 ## Next
-- [ ] Wallabies
-- [ ] The actual dam wall at Manly Dam
 - [ ] A yellow double-decker B1 bus running up and down Condamine Street, stopping at the Manly Vale B-Line stop (Condamine Street may need the bigger map)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
@@ -22,6 +21,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Swamp wallabies in the Manly Dam bush: they graze, hop about and bound away from cars
 - [x] Numbered player markers (1, 2, 3 in each player's colour) on the overview map
 - [x] The Manly Dam playground from OpenStreetMap: swings, slide, climbing frames, roundabout, seesaw and tunnel, inside a black fence with a gate toward the park road
 - [x] After a wreck: wait 5 seconds, then carry on from where you crashed if it is safe (else the nearest clear road or dry ground)

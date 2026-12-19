@@ -119,6 +119,42 @@ function dragonModel(male) {
   return { g, head, tail, legs };
 }
 
+// Swamp wallaby: dark grey-brown with a rusty belly, sitting up on big hind feet.
+function wallabyModel() {
+  const fur = lambert(0x4a4038), belly = lambert(0x9a6a40), dark = lambert(0x1e1a17);
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  body.position.set(0, 0.42, 0);
+  const torso = part(new THREE.SphereGeometry(1, 12, 8), fur, 0, 0, 0);
+  torso.scale.set(0.17, 0.24, 0.22);
+  const tummy = part(new THREE.SphereGeometry(1, 10, 8), belly, 0, -0.02, -0.08);
+  tummy.scale.set(0.12, 0.18, 0.13);
+  const head = new THREE.Group();
+  head.position.set(0, 0.3, -0.1);
+  const skull = part(new THREE.SphereGeometry(0.085, 10, 8), fur, 0, 0, 0);
+  const snout = part(new THREE.ConeGeometry(0.05, 0.14, 8).rotateX(-Math.PI / 2), fur, 0, -0.02, -0.1);
+  const nose = part(new THREE.SphereGeometry(0.022, 6, 5), dark, 0, -0.02, -0.17);
+  head.add(skull, snout, nose);
+  for (const sx of [-1, 1]) {
+    const ear = part(new THREE.ConeGeometry(0.03, 0.12, 6), dark, sx * 0.045, 0.1, 0.01);
+    ear.rotation.z = -sx * 0.25;
+    head.add(ear, part(new THREE.SphereGeometry(0.012, 5, 4), dark, sx * 0.04, 0.02, -0.07));
+  }
+  const arms = [-1, 1].map(sx => part(new THREE.CylinderGeometry(0.018, 0.015, 0.16, 5), fur, sx * 0.07, 0.05, -0.15));
+  body.add(torso, tummy, head, ...arms);
+  const tail = part(new THREE.ConeGeometry(0.06, 0.75, 8).rotateX(Math.PI / 2 - 0.35), fur, 0, 0.18, 0.45);
+  const legs = [-1, 1].map(sx => {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.1, 0.3, 0.06);
+    const thigh = part(new THREE.SphereGeometry(1, 8, 6), fur, 0, -0.06, 0);
+    thigh.scale.set(0.06, 0.13, 0.1);
+    leg.add(thigh, part(new THREE.BoxGeometry(0.05, 0.035, 0.26), dark, 0, -0.28, -0.06));
+    return leg;
+  });
+  g.add(body, tail, ...legs);
+  return { g, body, head, tail, legs };
+}
+
 // A friendly, long-necked lake monster with a big smile.
 function monsterModel() {
   const skin = lambert(0x3e8f5c), belly = lambert(0x9ccf7a), spot = lambert(0x2f6e45), white = lambert(0xffffff), black = lambert(0x111111);
@@ -324,6 +360,7 @@ export class Critters {
     this.birds = [];
     this.ducks = [];
     this.dragons = [];
+    this.wallabies = [];
     this.monster = null;
     this.sightings = [];
     for (const group of data.critters || []) {
@@ -349,6 +386,10 @@ export class Critters {
         const m = dragonModel(i % 2 === 0);
         root.add(m.g);
         this.dragons.push({ ...m, spots: group.spots, x, z, heading: Math.random() * 6.28, t: Math.random() * 10, mode: 'bask', timer: 0, kind: 'dragon' });
+      } else if (group.kind === 'wallaby') {
+        const m = wallabyModel();
+        root.add(m.g);
+        this.wallabies.push({ ...m, spots: group.spots, x, z, heading: Math.random() * 6.28, t: Math.random() * 10, mode: 'graze', timer: Math.random() * 4, hop: 0, kind: 'wallaby' });
       } else if (group.kind === 'ski_jump' && !this.ski) {
         this.ski = new SkiShow(root, this.ground, group.spots[0]);
       } else if (group.kind === 'lake_monster' && !this.monster) {
@@ -372,6 +413,7 @@ export class Critters {
     };
     for (const d of this.ducks) this.duck(d, dt, scare(d, 16), startled);
     for (const d of this.dragons) this.dragon(d, dt, scare(d, 14), startled);
+    for (const w of this.wallabies) this.wallaby(w, dt, scare(w, 24), startled);
     if (this.monster) this.lakeMonster(this.monster, dt, cars);
     this.ski?.update(dt);
     for (const b of this.birds) {
@@ -488,6 +530,49 @@ export class Critters {
     const stride = speed > 0 ? Math.sin(d.t * 22) : 0;
     d.legs.forEach((l, i) => { l.rotation.x = (i === 0 || i === 3 ? 1 : -1) * stride * 0.7; });
     d.tail.rotation.y = speed > 0 ? stride * 0.35 : Math.sin(d.t * 0.5) * 0.08;
+  }
+
+  // Grazes, hops a few metres now and then, and bounds off into the bush from cars.
+  wallaby(w, dt, near, startled) {
+    w.t += dt;
+    w.timer -= dt;
+    if (near && w.mode !== 'flee') {
+      w.mode = 'flee';
+      w.timer = 3 + Math.random();
+      w.away = [w.x - near.x, w.z - near.z];
+      startled.push(w);
+    }
+    let speed = 0;
+    if (w.mode === 'graze' && w.timer <= 0) {
+      w.mode = 'hop';
+      w.timer = 0.6 + Math.random() * 1.6;
+      w.heading += (Math.random() - 0.5) * 2.5;
+      const [hx, hz] = [w.x + Math.sin(w.heading) * 6, w.z - Math.cos(w.heading) * 6];
+      if (this.ground.blocked(hx, hz) || waterAt(this.ground, hx, hz)) {
+        const [sx, sz] = pick(w.spots);
+        w.heading = Math.atan2(sx - w.x, -(sz - w.z));
+      }
+    } else if (w.mode === 'hop') {
+      speed = 2.5;
+      if (w.timer <= 0) { w.mode = 'graze'; w.timer = 2 + Math.random() * 6; }
+    } else if (w.mode === 'flee') {
+      const [ax, az] = w.away;
+      turnTo(w, Math.atan2(ax, -az), dt * 5);
+      speed = 8;
+      if (w.timer <= 0) { w.mode = 'graze'; w.timer = 3 + Math.random() * 5; }
+    }
+    if (speed > 0) w.hop += dt * (speed > 4 ? 3.2 : 2.2);
+    const nx = w.x + Math.sin(w.heading) * speed * dt, nz = w.z - Math.cos(w.heading) * speed * dt;
+    if (!this.ground.blocked(nx, nz) && !waterAt(this.ground, nx, nz)) { w.x = nx; w.z = nz; } else if (speed > 0) w.heading += Math.PI * 0.6;
+    const phase = w.hop % 1, air = speed > 0 ? Math.sin(Math.PI * phase) : 0;
+    w.g.position.set(w.x, this.ground.heightAt(w.x, w.z) + air * (speed > 4 ? 0.7 : 0.35), w.z);
+    w.g.rotation.y = -w.heading;
+    // Leans forward to bound; sits up and nibbles while grazing.
+    const lean = speed > 0 ? 0.7 : w.mode === 'graze' && Math.sin(w.t * 0.5) > 0.3 ? 0.9 : 0.1;
+    w.body.rotation.x += (lean * -1 - w.body.rotation.x) * Math.min(1, dt * 6);
+    w.head.rotation.x = w.mode === 'graze' ? Math.sin(w.t * 6) * 0.08 : 0;
+    w.tail.rotation.x = speed > 0 ? -air * 0.4 : 0;
+    for (const l of w.legs) l.rotation.x = speed > 0 ? (air > 0.1 ? 0.8 * air : -0.3) : 0;
   }
 
   // Surfaces now and then somewhere out in the dam, looks around at the cars, then slips back under.

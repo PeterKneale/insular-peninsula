@@ -469,6 +469,8 @@ def _wildlife_spots(kind: str, line, within: float, surf, solid, M, most: int = 
         "duck": lambda: water & _near(land, 25) & ~_near(land, 4),
         "water_dragon": lambda: land & _near(water, 2) & (solid[y0:y1, x0:x1] == 0) & (surf[y0:y1, x0:x1] != M["asphalt"]),
         "lake_monster": lambda: water & ~_near(land, 45),
+        "wallaby": lambda: np.isin(surf[y0:y1, x0:x1], [M[n] for n in ("forest_floor", "scrub", "grass")]) & ~_near(water, 4)
+                           & (solid[y0:y1, x0:x1] == 0) & ~_near(surf[y0:y1, x0:x1] == M["asphalt"], 3),
     }[kind]() & near_road
     cand = np.argwhere(ok)
     if len(cand) > most:
