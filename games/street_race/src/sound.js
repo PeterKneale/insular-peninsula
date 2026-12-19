@@ -59,28 +59,26 @@ export class Sound {
     sk.tone.frequency.setTargetAtTime(1000 + level * 400 + i * 70, t, 0.1);
   }
 
-  // Two-tone fire siren; level per player follows the distance to the truck.
-  siren(i, level) {
+  // Australian-style electronic siren: a slow wail, or the fast yelp when a chase is close.
+  siren(i, level, yelp = false) {
+    const c = this.ctx;
     if (!this.sirens) {
-      const c = this.ctx;
       this.sirens = this.pans.map(pan => {
-        const osc = c.createOscillator(), lfo = c.createOscillator(), depth = c.createGain(), f = c.createBiquadFilter(), g = c.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.value = 780;
-        lfo.type = 'square';
-        lfo.frequency.value = 0.9;
-        depth.gain.value = 130;
-        lfo.connect(depth).connect(osc.frequency);
+        const osc = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+        osc.type = 'square';
+        osc.frequency.value = 700;
         f.type = 'lowpass';
-        f.frequency.value = 2200;
+        f.frequency.value = 2600;
         g.gain.value = 0;
         osc.connect(f).connect(g).connect(pan);
         osc.start();
-        lfo.start();
-        return g;
+        return { osc, g };
       });
     }
-    this.sirens[i].gain.setTargetAtTime(level * 0.12, this.ctx.currentTime, 0.1);
+    const s = this.sirens[i], t = c.currentTime;
+    const sweep = yelp ? (t / 0.34) % 1 : 0.5 - 0.5 * Math.cos(2 * Math.PI * t / 4.2);
+    s.osc.frequency.setTargetAtTime(650 + 850 * sweep, t, yelp ? 0.01 : 0.03);
+    s.g.gain.setTargetAtTime(level * 0.09, t, 0.1);
   }
 
   get blocked() {

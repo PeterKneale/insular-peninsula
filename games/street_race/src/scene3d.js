@@ -285,6 +285,11 @@ export function buildCourse3d(scene3, race, ground) {
     group.add(banner);
   });
   group.add(startLine(race.course.start, ground));
+  const home = new THREE.Sprite(new THREE.SpriteMaterial({ map: homeTexture(), depthWrite: false }));
+  const st = race.course.start;
+  home.scale.set(3.2, 3.2, 1);
+  home.position.set(st.x, ground.heightAt(st.x, st.z) + 8.2, st.z);
+  group.add(home);
   scene3.add(group);
 
   // One beacon per player at their next checkpoint, seen only by that player's camera.
@@ -304,6 +309,41 @@ export function buildCourse3d(scene3, race, ground) {
       });
     },
   };
+}
+
+export function drawHome(x, cx, cy, r) {
+  x.fillStyle = '#ffffff';
+  x.strokeStyle = '#1b2a3a';
+  x.lineWidth = Math.max(1, r * 0.12);
+  x.beginPath();
+  x.moveTo(cx, cy - r);
+  x.lineTo(cx + r, cy - r * 0.05);
+  x.lineTo(cx + r * 0.72, cy - r * 0.05);
+  x.lineTo(cx + r * 0.72, cy + r * 0.8);
+  x.lineTo(cx - r * 0.72, cy + r * 0.8);
+  x.lineTo(cx - r * 0.72, cy - r * 0.05);
+  x.lineTo(cx - r, cy - r * 0.05);
+  x.closePath();
+  x.fill();
+  x.stroke();
+  x.fillStyle = '#e0503a';
+  x.fillRect(cx - r * 0.2, cy + r * 0.25, r * 0.4, r * 0.55);
+}
+
+function homeTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  if (x) {
+    x.fillStyle = '#2b7de9';
+    x.beginPath();
+    x.arc(64, 64, 60, 0, Math.PI * 2);
+    x.fill();
+    drawHome(x, 64, 66, 36);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 function startLine(start, ground) {

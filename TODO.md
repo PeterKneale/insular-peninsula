@@ -1,11 +1,11 @@
 # Street Race todo
 
 ## Doing
-- [ ] Home icon at the start / finish
-- [ ] Fence across the front of the school with an open gate in the middle
+- [ ] Better 3D models for the fire truck and school bus; buses in Sydney's blue and white
 
 ## Next
 - [ ] People notice cars coming from further away and run out of the way, not just a last-second jump
+- [ ] A yellow B-Line style bus running up and down Condamine Street
 - [ ] Optional third and fourth players (four-way split screen)
 - [ ] More Manly Dam signage
 - [ ] Local businesses: cafes, a fried chicken shop and a supermarket, placed from OpenStreetMap shop data (shop names on plain signs, no copied brand logos)
@@ -21,6 +21,10 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Home icon over the start / finish and on the minimap
+- [x] School fence along the street front with an open gate (solid to cars; drive through the gate)
+- [x] Keyboard and controller help only on the car selection screen
+- [x] Australian-style siren (wail, yelp when the police are close)
 - [x] Police cars that chase you after crashes or near misses with people; caught means pull over, "Naughty!" and respawn
 - [x] Keyboard controls work alongside controllers, with every key listed on screen
 - [x] School buses that stop at bus stops, and fire trucks with lights and siren

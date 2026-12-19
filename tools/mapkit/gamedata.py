@@ -171,6 +171,7 @@ def export(area: Area) -> Path:
         x, y = int(sg["x"]), int(sg["z"])
         if 0 <= x < W and 0 <= y < H and solid[y, x] == 0 and surf[y, x] != M["asphalt"]:
             solid[y, x] = 3
+    fences = _fences(area, c0, r0, signs, surf, solid, ids, M)
     scene = {
         "format": "mapkit-gamedata", "version": 1, "name": area.name,
         "width": W, "depth": H, "cell_m": 1.0, "texture_px_per_m": TEX_PX_PER_M,
@@ -180,9 +181,9 @@ def export(area: Area) -> Path:
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "critters": _critters(area, c0, r0),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "critters": _critters(area, c0, r0),
         "files": {"height": "height.bin (float32)", "surface": "surface.bin (uint8 material)",
-                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post)", "ground": "ground.jpg"},
+                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence)", "ground": "ground.jpg"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
     }
     (out / "solid.bin").write_bytes(np.ascontiguousarray(solid).tobytes())
@@ -329,6 +330,66 @@ def _critters(area: Area, c0: int, r0: int) -> list[dict]:
                 x, y = area.to_grid(nodes[n]["lat"], nodes[n]["lon"])
                 ring.append([round(x - c0, 2), round(y - r0, 2)])
         out.append({"kind": g["kind"], "count": g.get("count", 4), "ring": ring, "name": way.get("tags", {}).get("name")})
+    return out
+
+
+def _fences(area: Area, c0: int, r0: int, signs: list[dict], surf, solid, ids, M) -> list[dict]:
+    """Fences along the side of an OSM area that faces a sign, with an open gate at the middle; marks them solid."""
+    path = ROOT / "landmarks.toml"
+    specs = tomllib.loads(path.read_text()).get("fence", []) if path.exists() else []
+    if not specs:
+        return []
+    H, W = surf.shape
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
+    out = []
+    for fs in specs:
+        way, anchor = ways.get(fs["area_osm_way"]), next((s for s in signs if s["kind"] == fs.get("front_of")), None)
+        if not way or not anchor:
+            continue
+        ring = [(x - c0, y - r0) for x, y in (area.to_grid(nodes[n]["lat"], nodes[n]["lon"]) for n in way["nodes"] if n in nodes)]
+
+        def dist(a, b, p=(anchor["x"], anchor["z"])):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy or 1)))
+            return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
+
+        a, b = min(zip(ring, ring[1:]), key=lambda e: dist(*e))
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        cx, cy = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+        nx, ny = -uy, ux
+        if (cx - a[0]) * nx + (cy - a[1]) * ny < 0:
+            nx, ny = -nx, -ny
+        inset, gw = fs.get("inset", 1.0), fs.get("gate_width", 4.0)
+        mid = L / 2
+
+        def ok(s):
+            x, y = a[0] + ux * s + nx * inset, a[1] + uy * s + ny * inset
+            if not (0 <= x < W and 0 <= y < H) or abs(s - mid) < gw / 2:
+                return False
+            return surf[int(y), int(x)] != M["asphalt"] and ids[int(y), int(x)] == 0 and solid[int(y), int(x)] not in (1, 3)
+
+        runs, run = [], []
+        for s in np.arange(0, L, 0.5):
+            if ok(s):
+                run.append(s)
+            else:
+                if len(run) >= 3:
+                    runs.append(run)
+                run = []
+        if len(run) >= 3:
+            runs.append(run)
+        pts = lambda s: [round(a[0] + ux * s + nx * inset, 2), round(a[1] + uy * s + ny * inset, 2)]
+        for r in runs:
+            for s in r:
+                x, y = pts(s)
+                if solid[int(y), int(x)] == 0:
+                    solid[int(y), int(x)] = 3
+        gx, gy = pts(mid)
+        out.append({"kind": fs["kind"], "height": fs.get("height", 1.8), "runs": [[pts(r[0]), pts(r[-1])] for r in runs],
+                    "gate": {"x": gx, "z": gy, "along": [round(ux, 4), round(uy, 4)], "inward": [round(nx, 4), round(ny, 4)], "width": gw}})
     return out
 
 

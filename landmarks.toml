@@ -8,3 +8,4 @@ area_osm_way = 605419690  # King Reserve South
 count = 6
 
 # Placed relative to another sign: `along` metres to its left as seen from the road, `back` metres behind it.
+# Fence along the side of an OSM area nearest a sign, `inset` metres inside it, with an open gate at the middle.

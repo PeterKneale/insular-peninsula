@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CARS, CFG } from './config.js';
 import { Controls } from './input.js';
-import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks } from './scene3d.js';
+import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks, drawHome } from './scene3d.js';
 import { Ground, Race, fwd } from './sim.js';
 import { Sound } from './sound.js';
 
@@ -247,8 +247,9 @@ function frame(now) {
   syncNpcModels();
   const trucks = race.npcs.filter(n => (n.spec.siren || n.chase != null) && n.wrecked <= 0);
   race.cars.forEach((c, i) => {
-    const d = Math.min(Infinity, ...trucks.map(n => Math.hypot(n.x - c.x, n.z - c.z)));
-    sound.siren(i, paused || selecting ? 0 : Math.max(0, 1 - d / 160) ** 1.5);
+    const near = trucks.map(n => [Math.hypot(n.x - c.x, n.z - c.z), n]).sort((a, b) => a[0] - b[0])[0];
+    const d = near ? near[0] : Infinity, yelp = !!near && near[1].chase != null && d < 70;
+    sound.siren(i, paused || selecting ? 0 : Math.max(0, 1 - d / 160) ** 1.5, yelp);
   });
   if (!paused) for (const n of race.npcs) emitDamage(n, dt);
   if (!paused) for (const p of smokeSources) if (Math.random() < dt * 5) particles.emit(p.x, p.y, p.z, 'bbq');
@@ -572,6 +573,7 @@ function makeMinimapBase() {
   x.beginPath();
   race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * s, pz * s) : x.moveTo(px * s, pz * s)));
   x.stroke();
+  drawHome(x, race.course.start.x * s, race.course.start.z * s, 7);
   return { canvas: c, s };
 }
 
@@ -610,7 +612,10 @@ function countdownBeeps() {
   lastBeep = n;
 }
 
+const hint = document.getElementById('hint');
+
 function updateCentre(inputs) {
+  hint.style.display = selecting ? '' : 'none';
   let html = '';
   if (selecting) {
     html = '<span style="font-size:52px">Choose your car</span>';
