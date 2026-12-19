@@ -153,14 +153,14 @@ export class People {
         p.x = x; p.z = z;
         p.heading = Math.atan2(ax - x, -(az - z));
         const spot = this.cross[p.ti].find(c => Math.abs(c.s - p.s) < 0.6);
-        if (spot && p.t - p.lastCross > 45 && rnd() < 0.15) {
+        // One roll per crossing spot passed, then a cooldown after each crossing.
+        if (spot && spot !== p.lastSpot && p.t - p.lastCross > 45 && rnd() < 0.25) {
           p.mode = 'wait';
           p.wait = 0.8 + rnd();
           p.crossTo = spot;
           p.lastCross = p.t;
-        } else if (spot) {
-          p.lastCross = Math.max(p.lastCross, p.t - 15);
         }
+        p.lastSpot = spot || p.lastSpot;
       }
       this.pose(p, speed);
     }
