@@ -59,7 +59,7 @@ export const CFG = {
   bustedTime: 3.5,
   scareSpeed: 7, // a person has to jump clear of a car faster than this to count as an offence
 
-  wreckTime: 3,
+  wreckTime: 5,
   resetFreeze: 1.2,
   startAlong: 25, // metres into the drive path where the start line sits
   checkpointSpacing: 110,

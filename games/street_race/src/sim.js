@@ -687,7 +687,47 @@ export class Race {
     }
   }
 
+  // Clear of walls, water and every other car.
+  safeSpot(car, x, z, heading) {
+    if (!this.ground.inside(x, z) || this.ground.isWater(x, z) || this.footprintHits(x, z, heading).length) return false;
+    return [...this.cars, ...this.npcs].every(o => o === car || Math.hypot(o.x - x, o.z - z) > 6);
+  }
+
+  // Where a wreck comes back: where it stopped if safe, else the nearest safe bit of street, facing its way.
+  wreckSpot(car) {
+    if (this.safeSpot(car, car.x, car.z, car.heading)) return [car.x, car.z, car.heading];
+    const seg = this.graph.nearestSegment(car.x, car.z);
+    if (seg && seg.d < 60) {
+      const [ax, az] = this.graph.nodes[seg.a], [bx, bz] = this.graph.nodes[seg.b], L = Math.hypot(bx - ax, bz - az) || 1;
+      let h = Math.atan2(bx - ax, -(bz - az));
+      if (Math.cos(h - car.heading) < 0) h += Math.PI;
+      for (const k of [0, 5, -5, 10, -10, 15, -15, 20, -20]) {
+        const x = seg.px + (bx - ax) / L * k, z = seg.pz + (bz - az) / L * k;
+        if (this.safeSpot(car, x, z, h)) return [x, z, h];
+      }
+    }
+    // Off the street network: the closest clear road surface, else the closest clear dry ground.
+    let dry = null;
+    for (let r = 4; r <= 80; r += 4) {
+      for (let k = 0; k < 24; k++) {
+        const a = k * Math.PI / 12, x = car.x + Math.sin(a) * r, z = car.z - Math.cos(a) * r;
+        if (!this.safeSpot(car, x, z, car.heading)) continue;
+        if (this.ground.isRoad(x, z)) return [x, z, car.heading];
+        dry ??= [x, z, car.heading];
+      }
+    }
+    return dry;
+  }
+
   respawn(car, repaired) {
+    const spot = repaired && this.wreckSpot(car);
+    if (spot) {
+      car.place(...spot);
+      car.health = 100;
+      car.wrecked = 0;
+      this.events.push({ type: 'respawn', car: car.id });
+      return;
+    }
     const cps = this.course.checkpoints;
     const from = car.next === 0 ? this.course.start : cps[car.next - 1];
     const to = cps[Math.min(car.next, cps.length - 1)];

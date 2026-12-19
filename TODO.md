@@ -22,6 +22,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] After a wreck: wait 5 seconds, then carry on from where you crashed if it is safe (else the nearest clear road or dry ground)
 - [x] Home on the minimap: a blue badge that stays on top and sits at the edge pointing home when you are far away
 - [x] Section 1 to 4 signs along the Manly Dam park road, and a fire danger rating sign (on High) at the King St gate
 - [x] A floating water-ski jump in the middle of Manly Dam, with a ski boat towing a skier over it

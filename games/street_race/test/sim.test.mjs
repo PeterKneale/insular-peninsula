@@ -226,9 +226,24 @@ const aimAt = (car, t, back) => {
   car.health = 1;
   race.damage(car, 5, 'test');
   check('zero health wrecks the car', car.wrecked > 0);
+  const [wx, wz] = [car.x, car.z];
+  run(race, [{}, {}], CFG.wreckTime - 0.5);
+  check('a wreck waits five seconds', car.wrecked > 0 && CFG.wreckTime === 5);
+  run(race, [{}, {}], 0.7);
+  check('then respawns repaired where it crashed', car.health === 100 && car.wrecked <= 0 && Math.hypot(car.x - wx, car.z - wz) < 0.5);
+}
+
+{
+  // Wrecked in the dam: back on the nearest safe street instead.
+  const race = fresh(), car = race.cars[0];
+  let spot = null;
+  for (let x = 900; x < 1300 && !spot; x += 7) for (let z = 1500; z < 1900 && !spot; z += 7) if (ground.isWater(x, z) && !ground.isWater(x + 30, z)) spot = [x, z];
+  car.place(spot[0], spot[1], 0);
+  car.health = 1;
+  race.damage(car, 5, 'test');
   run(race, [{}, {}], CFG.wreckTime + 0.2);
-  const cp = race.course.checkpoints[2];
-  check('a wreck respawns repaired at the last checkpoint', car.health === 100 && Math.hypot(car.x - cp.x, car.z - cp.z) < 4);
+  check('a wreck in water respawns on a nearby street', car.wrecked <= 0 && !ground.isWater(car.x, car.z) && !race.footprintHits(car.x, car.z, car.heading).length && Math.hypot(car.x - spot[0], car.z - spot[1]) < 80,
+    `${Math.hypot(car.x - spot[0], car.z - spot[1]).toFixed(0)} m away`);
 }
 
 {
