@@ -86,6 +86,61 @@ const fresh = () => { const r = new Race(scene, ground, { traffic: 0 }); r.clock
   check('the van shoves the hatchback backwards', (b.vx * fx + b.vz * fz) > 0, '');
 }
 
+// A flat test field with a ramp that crests at x = 220, and grass everywhere when `grass` is set.
+const field = (grass = false) => {
+  const g = new Ground(scene, new Float32Array(ground.W * ground.D), ground.surface, new Uint8Array(ground.W * ground.D));
+  g.heightAt = x => (x < 200 ? 0 : x < 220 ? (x - 200) * 0.15 : 3);
+  g.blocked = (x, z) => !g.inside(x, z);
+  g.isRoad = () => !grass;
+  g.surfaceAt = () => ({ max: 1, drag: 0, grip: 1 });
+  g.isWater = () => false;
+  return g;
+};
+const onField = (g, x, speed, heading = Math.PI / 2) => {
+  const race = new Race(scene, g, { traffic: 0 });
+  race.clock = 0; race.state = 'racing';
+  const car = race.cars[0];
+  race.cars[1].place(50, 600, 0);
+  car.place(x, 300, heading);
+  const [fx, fz] = fwd(heading);
+  car.vx = fx * speed; car.vz = fz * speed;
+  return { race, car };
+};
+
+{
+  const { race, car } = onField(field(), 150, 30);
+  let peak = 0, air = 0;
+  const ev = run(race, () => (peak = Math.max(peak, car.y - (car.groundY ?? car.y)), air = Math.max(air, car.air), [{ throttle: 1 }, {}]), 4);
+  check('a crest at speed launches the car', peak > 0.25 && air > 0.3 && ev.some(e => e.type === 'land'), `${peak.toFixed(2)} m high, ${air.toFixed(2)} s in the air`);
+  check('a small jump lands without damage', car.health === 100);
+}
+
+{
+  const { race, car } = onField(field(), 170, 8);
+  let peak = 0;
+  run(race, () => (peak = Math.max(peak, car.y - (car.groundY ?? car.y)), [{ throttle: 0.3 }, {}]), 5);
+  check('a slow crest keeps the car on the ground', peak < 0.08, `${peak.toFixed(3)} m`);
+}
+
+{
+  const { race, car } = onField(field(true), 300, 0);
+  const [rx, rz] = [Math.cos(car.heading), Math.sin(car.heading)];
+  car.vx = rx * 16; car.vz = rz * 16;
+  let maxRoll = 0;
+  const ev = run(race, () => (maxRoll = Math.max(maxRoll, Math.abs(car.rollAngle)), [{}, {}]), 6);
+  check('sliding sideways on grass rolls the car', maxRoll > 1.2 && ev.some(e => e.type === 'roll'), `rolled ${(maxRoll * 180 / Math.PI).toFixed(0)}°, health ${car.health.toFixed(0)}`);
+  check('a rolled car is put back on its wheels', ev.some(e => e.type === 'righted') && car.rollAngle === 0);
+}
+
+{
+  const { race, car } = onField(field(false), 300, 0);
+  const [rx, rz] = [Math.cos(car.heading), Math.sin(car.heading)];
+  car.vx = rx * 9; car.vz = rz * 9;
+  let maxRoll = 0;
+  run(race, () => (maxRoll = Math.max(maxRoll, Math.abs(car.rollAngle)), [{}, {}]), 3);
+  check('a gentle slide on asphalt does not roll', maxRoll < 0.05);
+}
+
 const nearestTree = (race, car) => {
   let best = null, bd = Infinity;
   for (const t of race.trees) {
@@ -111,7 +166,7 @@ const aimAt = (car, t, back) => {
   const before = t.health;
   const ev = run(race, [{ throttle: 0.25 }, {}], 4);
   check('a slow hit damages a tree without felling it', t.health < before && !t.fallen && ev.some(e => e.type === 'treehit'),
-    `tree ${Math.round(before)} -> ${Math.round(t.health)}`);
+    `tree ${Math.round(before)} -> ${Math.round(t.health)}, car ${car.speed.toFixed(1)} m/s, air ${car.air.toFixed(2)}, roll ${car.rollAngle.toFixed(2)}, dist ${Math.hypot(car.x - t.x, car.z - t.z).toFixed(1)}`);
 }
 
 {

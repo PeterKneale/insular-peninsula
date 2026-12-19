@@ -50,8 +50,8 @@ function faced(w, h, d, edge, tex, back) {
 
 function streetSign(s, grey) {
   const g = new THREE.Group();
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.6, 8), grey);
-  post.position.y = 1.8;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 4.1, 8), grey);
+  post.position.y = 2.05;
   g.add(post);
   const edge = new THREE.MeshLambertMaterial({ color: 0x1b3a7a });
   s.blades.forEach((b, i) => {
@@ -67,8 +67,8 @@ function streetSign(s, grey) {
       x.textBaseline = 'middle';
       x.fillText(short(b.name), w / 2, h / 2 + 2);
     });
-    const blade = faced(2.1, 0.34, 0.04, edge, tex);
-    blade.position.y = 3.45 - i * 0.4;
+    const blade = faced(2.6, 0.44, 0.05, edge, tex);
+    blade.position.y = 3.85 - i * 0.5;
     blade.rotation.y = -(b.heading - Math.PI / 2);
     g.add(blade);
   });

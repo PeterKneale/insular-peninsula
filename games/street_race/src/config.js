@@ -40,6 +40,20 @@ export const CFG = {
   boostTop: 1.35, // top speed multiplier while boosting
   boostAccel: 14, // extra m/s² while boosting
 
+  gravity: 9.8,
+  launch: 0.8, // share of the climb rate a crest turns into lift (suspension soaks up the rest)
+  airDrag: 0.05,
+  landThreshold: 5, // m/s of vertical landing speed before damage
+  landDamage: 4,
+  rollTripRoad: 13, // sideways m/s that trips a car on asphalt
+  rollTripSoft: 8.5, // ... and on grass, dirt or gardens
+  rollKick: 0.55, // roll rate per m/s over the trip speed
+  rollBumpThreshold: 7, // sideways m/s from a bump before it rolls the car
+  rollSpring: 14,
+  rollDamp: 2.2,
+  rollDamage: 3, // health per rad/s when the car lands on its side or roof
+  rightAfter: 2, // seconds on side or roof before the car is set back on its wheels
+
   wreckTime: 3,
   resetFreeze: 1.2,
   startAlong: 25, // metres into the drive path where the start line sits

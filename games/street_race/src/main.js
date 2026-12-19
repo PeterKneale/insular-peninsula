@@ -331,6 +331,19 @@ function handleEvents(events) {
       } else {
         treeView?.hit(e.tree, dx, dz, e.impact, e.health);
       }
+    } else if (e.type === 'land') {
+      const car = race.cars[e.car];
+      sound.crash(e.car, Math.min(12, e.impact * 2));
+      controls.rumble(e.car, Math.min(1, e.impact / 8), 160);
+      for (let k = 0; k < 8; k++) particles.emit(car.x, car.y + 0.3, car.z, 'dust');
+    } else if (e.type === 'roll') {
+      const car = race.cars[e.car];
+      sound.crash(e.car, 10 + e.impact * 2);
+      controls.rumble(e.car, 1, 300);
+      for (let k = 0; k < 12; k++) particles.emit(car.x, car.y + 0.6, car.z, k % 2 ? 'spark' : 'dust');
+      flash(e.car, 'ROLLED!', '#ff9a3d');
+    } else if (e.type === 'righted') {
+      sound.tone(e.car, 220, 0.12, 'square', 0.06);
     } else if (e.type === 'boost') {
       sound.boost(e.car);
       controls.rumble(e.car, 0.45, 400);

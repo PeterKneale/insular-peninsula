@@ -388,11 +388,14 @@ export class CarModel {
 
   update(car) {
     const g = this.group;
-    g.position.set(car.x, car.y, car.z);
+    // Rolling pivots on the body edge: lift the origin so the car rests on its side or roof.
+    const a = car.rollAngle || 0;
+    const lift = 0.95 * Math.abs(Math.sin(a)) + 0.7 * (1 - Math.cos(a));
+    g.position.set(car.x, car.y + lift, car.z);
     g.rotation.set(0, 0, 0);
     g.rotateY(-car.heading);
     g.rotateX(car.pitch);
-    g.rotateZ(car.roll);
+    g.rotateZ(car.roll + a);
     const wear = car.wrecked > 0 ? 1 : 1 - car.health / 100;
     this.body.color.copy(this.colour).lerp(new THREE.Color(0x2a2522), wear * 0.75);
   }

@@ -112,6 +112,12 @@ export class Car {
     this.speed = 0;
     this.boostCharge = 1;
     this.boosting = 0;
+    this.vy = 0;
+    this.air = 0;
+    this.groundY = undefined;
+    this.rollAngle = 0;
+    this.rollV = 0;
+    this.upsideTime = 0;
   }
 
   place(x, z, heading) {
@@ -120,6 +126,12 @@ export class Car {
     this.heading = heading;
     this.vx = 0;
     this.vz = 0;
+    this.vy = 0;
+    this.air = 0;
+    this.groundY = undefined;
+    this.rollAngle = 0;
+    this.rollV = 0;
+    this.upsideTime = 0;
   }
 }
 
@@ -223,7 +235,8 @@ export class Race {
     if (live) this.bump(this.cars[0], this.cars[1]);
     if (this.npcs.length) this.stepTraffic(dt);
     for (const car of this.cars) {
-      this.settle(car);
+      if (live && car.wrecked <= 0) this.vertical(car, dt);
+      else if (!live) this.settle(car);
       if (live) this.progress(car);
     }
     if (this.winner !== null && this.state === 'racing') {
@@ -250,6 +263,28 @@ export class Race {
     }
     if (dt === 0) return;
 
+    const airborne = car.air > 0.05, flipped = Math.abs(car.rollAngle) > 1.0;
+    if (airborne || flipped) {
+      const k = Math.exp(-(airborne ? CFG.airDrag : 1.8) * dt);
+      car.vx *= k;
+      car.vz *= k;
+    } else {
+      this.traction(car, input, dt);
+    }
+
+    const nx = car.x + car.vx * dt, nz = car.z + car.vz * dt;
+    const hits = this.footprintHits(nx, nz, car.heading);
+    if (hits.length) {
+      this.hitWall(car, hits, nx, nz);
+    } else {
+      car.x = nx;
+      car.z = nz;
+    }
+    if (this.ground.isWater(car.x, car.z)) this.damage(car, CFG.waterDamage * dt, 'water');
+    car.speed = Math.hypot(car.vx, car.vz);
+  }
+
+  traction(car, input, dt) {
     const g = this.ground;
     const surf = g.surfaceAt(car.x, car.z);
     let [fx, fz] = fwd(car.heading), [rx, rz] = right(car.heading);
@@ -290,17 +325,71 @@ export class Race {
     [rx, rz] = right(car.heading);
     car.vx = fx * vf + rx * vs;
     car.vz = fz * vf + rz * vs;
-
-    const nx = car.x + car.vx * dt, nz = car.z + car.vz * dt;
-    const hits = this.footprintHits(nx, nz, car.heading);
-    if (hits.length) {
-      this.hitWall(car, hits, nx, nz);
-    } else {
-      car.x = nx;
-      car.z = nz;
+    const limit = g.isRoad(car.x, car.z) ? CFG.rollTripRoad : CFG.rollTripSoft;
+    if (Math.abs(car.rollAngle) < 0.05 && Math.abs(vs) > limit) {
+      car.rollV -= Math.sign(vs) * (Math.abs(vs) - limit) * CFG.rollKick / car.spec.mass;
     }
-    if (g.isWater(car.x, car.z)) this.damage(car, CFG.waterDamage * dt, 'water');
-    car.speed = Math.hypot(car.vx, car.vz);
+  }
+
+  // Gravity, crests and landings for a player car.
+  vertical(car, dt) {
+    const gy = this.groundPose(car);
+    // Climb rate from the car's own motion; nudges out of walls must not launch it.
+    const cap = Math.hypot(car.vx, car.vz) * 0.7 + 0.3;
+    const terrainVy = car.groundY === undefined ? 0 : Math.max(-cap, Math.min(cap, (gy - car.groundY) / dt));
+    if (car.groundY === undefined) car.y = gy;
+    car.groundY = gy;
+    car.vy -= CFG.gravity * dt;
+    car.y += car.vy * dt;
+    if (car.y <= gy) {
+      const impact = terrainVy - car.vy;
+      if (car.air > 0.25) {
+        this.events.push({ type: 'land', car: car.id, impact });
+        if (impact > CFG.landThreshold) this.damage(car, (impact - CFG.landThreshold) * CFG.landDamage, 'landing');
+      }
+      car.y = gy;
+      car.vy = terrainVy * CFG.launch;
+      car.air = 0;
+      car.pitch = car.tPitch;
+    } else if (car.y > gy + 0.08) {
+      car.air += dt;
+      car.pitch += (Math.atan2(car.vy, Math.max(car.speed, 1)) * 0.6 - car.pitch) * Math.min(1, dt * 2);
+    } else {
+      car.pitch = car.tPitch;
+    }
+    car.roll = car.tRoll;
+    this.rollStep(car, dt);
+  }
+
+  rollStep(car, dt) {
+    if (Math.abs(car.rollAngle) < 1e-3 && Math.abs(car.rollV) < 1e-3) return;
+    const TAU = 2 * Math.PI, m = ((car.rollAngle % TAU) + TAU) % TAU;
+    const rest = m < 1.0 ? 0 : m < 2.2 ? Math.PI / 2 : m < 4.08 ? Math.PI : m < 5.28 ? 1.5 * Math.PI : TAU;
+    const basin = Math.round(rest / (Math.PI / 2)) % 4;
+    if (car.air <= 0.05) {
+      if (car.basin !== undefined && basin !== car.basin && basin !== 0) {
+        this.damage(car, Math.abs(car.rollV) * CFG.rollDamage, 'roll');
+        this.events.push({ type: 'roll', car: car.id, impact: Math.abs(car.rollV) });
+        car.rollV *= 0.6;
+      }
+      car.rollV += CFG.rollSpring * (rest - m) * dt;
+      car.rollV *= Math.exp(-CFG.rollDamp * dt);
+    }
+    car.basin = basin;
+    car.rollAngle += car.rollV * dt;
+    if (basin === 0 && Math.abs(rest - m) < 0.01 && Math.abs(car.rollV) < 0.05) {
+      car.rollAngle = car.rollV = 0;
+    }
+    if (basin !== 0 && Math.abs(car.rollV) < 0.3) {
+      car.upsideTime += dt;
+      if (car.upsideTime > CFG.rightAfter) {
+        car.rollAngle = car.rollV = car.upsideTime = 0;
+        car.basin = 0;
+        this.events.push({ type: 'righted', car: car.id });
+      }
+    } else {
+      car.upsideTime = 0;
+    }
   }
 
   footprintHits(x, z, heading) {
@@ -411,6 +500,11 @@ export class Race {
     const ma = a.spec.mass, mb = b.spec.mass;
     const j = -(1 + CFG.bumpRestitution) * vrel / (1 / ma + 1 / mb);
     for (const c of [a, b]) if (c.npc) c.knocked = TRAFFIC.knockTime;
+    for (const [c, sgn, m] of [[a, 1, ma], [b, -1, mb]]) {
+      if (c.npc) continue;
+      const [rx, rz] = right(c.heading), side = sgn * j / m * (n[0] * rx + n[1] * rz);
+      if (Math.abs(side) > CFG.rollBumpThreshold) c.rollV -= Math.sign(side) * (Math.abs(side) - CFG.rollBumpThreshold) * CFG.rollKick;
+    }
     a.vx += j / ma * n[0]; a.vz += j / ma * n[1];
     b.vx -= j / mb * n[0]; b.vz -= j / mb * n[1];
     const impact = -vrel;
@@ -449,14 +543,20 @@ export class Race {
     this.events.push({ type: 'respawn', car: car.id });
   }
 
-  settle(car) {
+  groundPose(car) {
     const g = this.ground, [fx, fz] = fwd(car.heading), [rx, rz] = right(car.heading);
     const hl = CFG.carLength / 2, hw = CFG.carWidth / 2;
     const front = g.heightAt(car.x + fx * hl, car.z + fz * hl), back = g.heightAt(car.x - fx * hl, car.z - fz * hl);
     const r = g.heightAt(car.x + rx * hw, car.z + rz * hw), l = g.heightAt(car.x - rx * hw, car.z - rz * hw);
-    car.y = (front + back + r + l) / 4;
-    car.pitch = Math.atan2(front - back, CFG.carLength);
-    car.roll = Math.atan2(r - l, CFG.carWidth);
+    car.tPitch = Math.atan2(front - back, CFG.carLength);
+    car.tRoll = Math.atan2(r - l, CFG.carWidth);
+    return (front + back + r + l) / 4;
+  }
+
+  settle(car) {
+    car.y = this.groundPose(car);
+    car.pitch = car.tPitch;
+    car.roll = car.tRoll;
   }
 
   progress(car) {
