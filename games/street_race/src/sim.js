@@ -78,9 +78,9 @@ export function snapToRoad(ground, x, z, heading, reach = 16) {
   return [best[0] + rx * mid, best[1] + rz * mid];
 }
 
-/** Start line and ordered checkpoints along the recorded drive; the last checkpoint is the finish at the start line. */
-export function buildCourse(scene, ground) {
-  const raw = scene.drive_path;
+/** Start line and ordered checkpoints along a track; the last checkpoint is the finish at the start line. */
+export function buildCourse(scene, ground, track = 0) {
+  const raw = scene.tracks?.[track]?.path || scene.drive_path;
   const path = raw.map((p, i) => {
     const q = raw[Math.min(i + 1, raw.length - 1)], o = raw[Math.max(i - 1, 0)];
     return snapToRoad(ground, p[0], p[1], Math.atan2(q[0] - o[0], -(q[1] - o[1])));
@@ -150,14 +150,24 @@ export class Car {
 export class Race {
   constructor(scene, ground, { traffic = 8 } = {}) {
     this.ground = ground;
-    this.course = buildCourse(scene, ground);
+    this.scene = scene;
     this.trafficCount = traffic;
     this.police = true;
     this.graph = new RoadGraph(scene.roads || [], ground);
     this.graph.stops = this.graph.servedStops(scene.bus_stops || []);
     this.graph.lineStops = Object.fromEntries(TRAFFIC.lines.map(l => [l.type, this.graph.servedStops(scene.bus_lines?.find(b => b.ref === l.ref)?.stops || [])]));
-    this.graph.home = this.course.path.filter((_, i) => i % 4 === 0);
     this.setTrees(scene.trees || []);
+    this.setTrack(0);
+  }
+
+  get tracks() {
+    return this.scene.tracks?.length ? this.scene.tracks : [{ name: 'Race', path: this.scene.drive_path }];
+  }
+
+  setTrack(i) {
+    this.track = (i + this.tracks.length) % this.tracks.length;
+    this.course = buildCourse(this.scene, this.ground, this.track);
+    this.graph.home = this.course.path.filter((_, k) => k % 4 === 0);
     this.reset();
   }
 

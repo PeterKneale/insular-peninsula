@@ -4,7 +4,7 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] Track selection (pick a route before the race), with names like "Race to School and Back" and "Manly Dam Adventure", chosen on the suburb overview map with markers for home, the school, the dam and the Mermaid Pools
+- [ ] LiDAR: real ground heights and building heights from NSW elevation data (CC BY 4.0)
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
@@ -15,6 +15,8 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Track selection: four tracks (Race to School and Back, Manly Dam Adventure, Mermaid Pool Run, Condamine Cruise), changed with LB/RB or [ ] / T on a suburb map with markers for home, the school, Manly Dam and the Mermaid Pool
+- [x] A public build for GitHub Pages (`mapkit gamedata --public`, `mapkit site`): no home, drive, school or photo colours, and trimmed map edges; private settings live in area.local.toml and landmarks.local.toml
 - [x] Snapping turtles in Manly Dam (paddle about, snap, dive from cars) and 90 water lilies with pink flowers by the northern end of the dam wall
 - [x] Local businesses: 115 shop signs from OpenStreetMap (cafes, takeaways incl. KFC, restaurants, Coles, Woolworths, ALDI, IGA and more), plus signs for Warringah Mall and Stockland Balgowlah with their big shops on the outside walls (plain signs, no logos)
 - [x] Mermaid Pool: a sign by the pool on the King St side, and a mermaid on a rock with her tail over the water who flicks her fin, turns to wave at players and gets a call-out

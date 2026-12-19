@@ -1,4 +1,4 @@
-# Area to build. Its centre is private: set it in area.local.toml.
+# Area to build. Its centre (center_lat, center_lon) is private: set it in area.local.toml, which git ignores.
 name = "manly_vale"
 radius_m = 2000
 voxel_m = 1.0

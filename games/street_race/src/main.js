@@ -5,7 +5,9 @@ import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks, drawHome
 import { Ground, Race, fwd } from './sim.js';
 import { Sound } from './sound.js';
 
-const DATA = new URL('../../data/gamedata/manly_vale/', location.href);
+// The published site names its own (gzipped) copy of the map; locally the live export is used and watched.
+const PUBLISHED = document.querySelector('meta[name="gamedata"]')?.content;
+const DATA = new URL(PUBLISHED || '../../data/gamedata/manly_vale/', location.href);
 const NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4'];
 const CSS_COLOURS = ['#4f93ff', '#ff5a4f', '#3ee07a', '#ffd23a'];
 const SEATS = 4;
@@ -15,7 +17,12 @@ const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin'];
 const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js', 'playground.js'];
 
 async function loadData() {
-  const get = f => fetch(new URL(f, DATA), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
+  const get = async f => {
+    const gz = PUBLISHED && f.endsWith('.bin');
+    const r = await fetch(new URL(gz ? `${f}.gz` : f, DATA), { cache: PUBLISHED ? 'default' : 'no-store' });
+    if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    return gz ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))) : r;
+  };
   const [d, h, s, so] = await Promise.all([
     get('scene.json').then(r => r.json()),
     get('height.bin').then(r => r.arrayBuffer()).then(b => new Float32Array(b)),
@@ -52,6 +59,8 @@ renderer.shadowMap.autoUpdate = false;
 const scene3 = new THREE.Scene();
 let worldRoot = null;
 let course3d = null;
+let courseRoot = null;
+let scene3d = null;
 let streets = null;
 let treeView = null;
 let critters = null;
@@ -104,7 +113,10 @@ async function buildVisuals(version) {
   const [s3, sg, cr, pp, pg] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
   const world = s3.buildWorld(root, data, ground, tiles);
-  const course = s3.buildCourse3d(root, race, ground);
+  courseRoot = new THREE.Group();
+  root.add(courseRoot);
+  const course = s3.buildCourse3d(courseRoot, race, ground);
+  scene3d = s3;
   const signs = sg.buildSigns(root, data, ground);
   const wildlife = new cr.Critters(root, data, ground);
   const walkers = new pp.People(root, data, ground);
@@ -126,6 +138,19 @@ async function buildVisuals(version) {
   playgrounds = play;
   for (const [i, [dx, dz]] of fallDirs) treeView?.fell(i, dx, dz);
   renderer.shadowMap.needsUpdate = true;
+}
+
+function switchTrack(step) {
+  race.setTrack(race.track + step);
+  courseRoot.parent.remove(courseRoot);
+  disposeTree(courseRoot, new Set());
+  courseRoot = new THREE.Group();
+  worldRoot.add(courseRoot);
+  course3d = scene3d.buildCourse3d(courseRoot, race, ground);
+  minimapBase = makeMinimapBase();
+  trackMapKey = '';
+  sound.tone(0, 440 + race.track * 80, 0.08, 'triangle', 0.08);
+  restart();
 }
 
 function disposeTree(root, keep) {
@@ -223,7 +248,7 @@ const huds = [0, 1, 2, 3].map(i => makeHud(i));
 const centre = document.getElementById('centre');
 let minimapBase = makeMinimapBase();
 loading.remove();
-watchWorld();
+if (!PUBLISHED) watchWorld();
 
 let paused = false;
 let selecting = true;
@@ -331,6 +356,8 @@ function handleMeta(inputs) {
 
 function handleSelect(raw) {
   let go = false;
+  const step = raw.some(s => s.next) ? 1 : raw.some(s => s.prev) ? -1 : 0;
+  if (step && race.tracks.length > 1) switchTrack(step);
   if (raw.some(s => s.reset)) {
     race.police = !race.police;
     sound.tone(0, race.police ? 660 : 330, 0.1, 'square', 0.07);
@@ -754,7 +781,7 @@ function updateHud(i, car, input) {
   const cop = car.wanted > 0 && race.npcs.find(n => n.chase === i && Math.hypot(n.x - car.x, n.z - car.z) < 90);
   if (cop && !paused && performance.now() - copSaid[i] > 6500) copSays(i, 'chase');
   const school = data.signs?.find(s => s.kind === 'school_sign');
-  if (school && !selecting && !schoolSaid[i] && race.state === 'racing' && Math.hypot(car.x - school.x, car.z - school.z) < 30) {
+  if (school && data.home && !selecting && !schoolSaid[i] && race.state === 'racing' && Math.hypot(car.x - school.x, car.z - school.z) < 30) {
     schoolSaid[i] = true;
     say(i, "Hey, that's my school!", NAMES[i].toUpperCase(), 1.35);
   }
@@ -810,16 +837,10 @@ function drawMinimap(canvas, i) {
     x.fill();
   }
   // Home on a blue badge, kept at the edge when out of view.
-  const home = race.course.start, m = 13;
-  const hx = Math.min(Math.max(sx(home.x), m), canvas.width - m), hz = Math.min(Math.max(sz(home.z), m), canvas.height - m);
-  x.fillStyle = '#2b7de9';
-  x.strokeStyle = '#fff';
-  x.lineWidth = 2;
-  x.beginPath();
-  x.arc(hx, hz, 11, 0, Math.PI * 2);
-  x.fill();
-  x.stroke();
-  drawHome(x, hx, hz + 0.5, 7);
+  if (data.home) {
+    const m = 13, hx = Math.min(Math.max(sx(data.home[0]), m), canvas.width - m), hz = Math.min(Math.max(sz(data.home[1]), m), canvas.height - m);
+    homeBadge(x, hx, hz, 11);
+  }
   race.cars.forEach((car, c) => {
     x.fillStyle = CSS_COLOURS[c];
     x.strokeStyle = '#fff';
@@ -839,12 +860,105 @@ function countdownBeeps() {
 }
 
 const hint = document.getElementById('hint');
+const trackMap = document.getElementById('trackmap');
+let trackMapKey = '';
+
+function homeBadge(x, cx, cy, r) {
+  x.fillStyle = '#2b7de9';
+  x.strokeStyle = '#fff';
+  x.lineWidth = 2;
+  x.beginPath();
+  x.arc(cx, cy, r, 0, Math.PI * 2);
+  x.fill();
+  x.stroke();
+  drawHome(x, cx, cy + 0.5, r * 0.64);
+}
+
+// Places worth spotting on the track chooser: home (local copy only), the school, the dam and the Mermaid Pool.
+function landmarks() {
+  const sign = (kind, word) => data.signs?.find(s => s.kind === kind && (!word || s.name?.includes(word)));
+  const dam = data.dam_walls?.[0], out = [];
+  if (data.home) out.push({ x: data.home[0], z: data.home[1], label: 'Home', home: true });
+  const school = sign('school_sign');
+  if (school) out.push({ x: school.x, z: school.z, label: 'School', colour: '#f2a33a' });
+  if (dam) out.push({ x: dam.ring.reduce((a, p) => a + p[0], 0) / dam.ring.length - 90, z: dam.ring.reduce((a, p) => a + p[1], 0) / dam.ring.length, label: 'Manly Dam', colour: '#3aa7f2' });
+  const pool = sign('entry_sign', 'Mermaid');
+  if (pool) out.push({ x: pool.x, z: pool.z, label: 'Mermaid Pool', colour: '#3ee0c8' });
+  return out;
+}
+
+// The suburb from above with every track, the chosen one bold, and the landmarks.
+function drawTrackMap() {
+  const key = `${race.track}/${innerWidth}x${innerHeight}`;
+  if (key === trackMapKey) return;
+  trackMapKey = key;
+  const size = Math.round(Math.min(innerWidth * 0.36, innerHeight * 0.42, 440));
+  const dpr = Math.min(devicePixelRatio, 2);
+  trackMap.width = trackMap.height = size * dpr;
+  trackMap.style.width = trackMap.style.height = `${size}px`;
+  const x = trackMap.getContext('2d');
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const marks = landmarks(), pts = [...race.tracks.flatMap(t => t.path), ...marks.map(m => [m.x, m.z])];
+  const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) * 1.15 + 200;
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cz = (Math.max(...zs) + Math.min(...zs)) / 2, k = size / span;
+  const sx = gx => (gx - cx) * k + size / 2, sz = gz => (gz - cz) * k + size / 2;
+  x.fillStyle = '#2a3a2a';
+  x.fillRect(0, 0, size, size);
+  const p = mini.ppm;
+  x.drawImage(mini.image, (cx - span / 2) * p, (cz - span / 2) * p, span * p, span * p, 0, 0, size, size);
+  const line = (path, colour, width) => {
+    x.strokeStyle = colour;
+    x.lineWidth = width;
+    x.lineJoin = x.lineCap = 'round';
+    x.beginPath();
+    path.forEach(([px, pz], i) => (i ? x.lineTo(sx(px), sz(pz)) : x.moveTo(sx(px), sz(pz))));
+    x.stroke();
+  };
+  race.tracks.forEach((t, i) => { if (i !== race.track) line(t.path, 'rgba(255,255,255,.45)', 2); });
+  const chosen = race.tracks[race.track].path;
+  line(chosen, 'rgba(0,0,0,.6)', 7);
+  line(chosen, '#ffd400', 4);
+  // Start and finish flag.
+  const [fx, fz] = [sx(chosen[0][0]), sz(chosen[0][1])];
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
+    x.fillStyle = (r + c) % 2 ? '#000' : '#fff';
+    x.fillRect(fx + c * 5, fz - 14 + r * 5, 5, 5);
+  }
+  x.fillStyle = '#fff';
+  x.fillRect(fx - 1, fz - 14, 2, 15);
+  x.font = 'bold 13px system-ui, sans-serif';
+  x.textAlign = 'center';
+  for (const m of marks) {
+    const mx = sx(m.x), mz = sz(m.z);
+    if (m.home) homeBadge(x, mx, mz, 10);
+    else {
+      x.fillStyle = m.colour;
+      x.strokeStyle = '#fff';
+      x.lineWidth = 2;
+      x.beginPath();
+      x.arc(mx, mz, 7, 0, Math.PI * 2);
+      x.fill();
+      x.stroke();
+    }
+    x.lineWidth = 3;
+    x.strokeStyle = 'rgba(0,0,0,.8)';
+    x.strokeText(m.label, mx, mz - 13);
+    x.fillStyle = '#fff';
+    x.fillText(m.label, mx, mz - 13);
+  }
+}
 
 function updateCentre(inputs) {
   hint.style.display = selecting ? '' : 'none';
+  trackMap.style.display = selecting ? '' : 'none';
+  if (selecting) drawTrackMap();
   let html = '';
   if (selecting) {
+    const t = race.tracks[race.track];
     html = '<span style="font-size:52px">Choose your car</span>';
+    html += `<small style="font-size:26px">Track: <b style="color:#ffd400">${t.name}</b>${race.tracks.length > 1 ? ` <span style="font-size:16px">(${race.track + 1} of ${race.tracks.length}) · LB / RB (or [ ] or T) to change</span>` : ''}</small>`;
+    if (t.blurb) html += `<small style="font-size:16px">${t.blurb}</small>`;
     html += `<small style="font-size:18px">Police: <b style="color:${race.police ? '#7dff8a' : '#ff8a7a'}">${race.police ? 'ON' : 'OFF'}</b> · Y (or R) to change</small>`;
     const waiting = joined.some((j, s) => j && !ready[s]);
     if (ready.some(Boolean) && waiting) html += '<small>Waiting for everyone to lock in · Menu (or Enter) to start now</small>';

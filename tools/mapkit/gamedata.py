@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from . import terrain
-from .config import DATA, ROOT, Area
+from .config import DATA, ROOT, Area, local_settings
 
 TEX_PX_PER_M = 4
 EXTEND_M = 2000  # map reaches this far past the drive in every direction, within the world
@@ -63,12 +63,24 @@ def _drive_session(caps: list[dict]) -> list[dict]:
 
 
 _AREA_NAME = [""]
+_CTX: dict = {}
 
 
-def export(area: Area) -> Path:
+def _landmarks() -> dict:
+    """landmarks.toml plus, except in a public export, the private landmarks.local.toml (its lists are appended)."""
+    out = tomllib.loads((ROOT / "landmarks.toml").read_text()) if (ROOT / "landmarks.toml").exists() else {}
+    local = ROOT / "landmarks.local.toml"
+    if local.exists() and not _CTX.get("public"):
+        for k, v in tomllib.loads(local.read_text()).items():
+            out[k] = out.get(k, []) + v if isinstance(v, list) else v
+    return out
+
+
+def export(area: Area, public: bool = False) -> Path:
     _AREA_NAME[0] = area.name
+    _CTX.update(public=public, area=area)
     world = DATA / "world" / area.name
-    out = DATA / "gamedata" / area.name
+    out = DATA / "gamedata" / (area.name + ("_public" if public else ""))
     out.mkdir(parents=True, exist_ok=True)
     man = json.loads((world / "world.json").read_text())
     names = [m["name"] for m in man["materials"]]
@@ -82,6 +94,13 @@ def export(area: Area) -> Path:
     xs, ys = [c["x"] for c in drive], [c["y"] for c in drive]
     c0, r0 = max(int(min(xs) - EXTEND_M), 0), max(int(min(ys) - EXTEND_M), 0)
     c1, r1 = min(int(max(xs) + EXTEND_M), area.size), min(int(max(ys) + EXTEND_M), area.size)
+    if public:
+        # Uneven private trims, so the map's edges and centre don't give away where the drive starts.
+        trim = local_settings().get("public_trim")
+        if not trim:
+            raise SystemExit("Set public_trim = [w, n, e, s] in area.local.toml")
+        tw, tn, te, ts = trim
+        c0, r0, c1, r1 = c0 + tw, r0 + tn, c1 - te, r1 - ts
     W, H = c1 - c0, r1 - r0
 
     elev = terrain.elevation_grid(area)[r0:r1, c0:c1].astype(np.float64)
@@ -92,7 +111,10 @@ def export(area: Area) -> Path:
     base_m = float(elev.min())
     height = (elev - base_m).astype("<f4")
     surf = surf_all[r0:r1, c0:c1].copy()
-    routes = [([(c["x"] - c0, c["y"] - r0) for c in drive], DETAIL_M)] + _detail_ways(area, c0, r0)
+    all_roads = json.loads((world / "roads.json").read_text())
+    tracks = [] if public else [{"name": "Race to School and Back", "home": True, "path": [[round(c["x"] - c0, 2), round(c["y"] - r0, 2)] for c in drive]}]
+    tracks += _tracks(area, all_roads, c0, r0, W, H)
+    routes = [(t["path"], DETAIL_M) for t in tracks] + _detail_ways(area, c0, r0)
     detail = _detail_grid(routes, W, H)
     ids = ids_all[r0:r1, c0:c1]
     solid = (ids > 0).astype(np.uint8)
@@ -111,13 +133,12 @@ def export(area: Area) -> Path:
             "base": round(lo - 0.3, 2),
             "groundHigh": round(hi, 2),
             "roof": round(hi + max(b["height_m"], 2.5), 2),
-            "wall": b.get("wall_colour") or _pick("w" + key, WALL_COLOURS),
+            "wall": (b.get("wall_colour") if not (public and b.get("wall_colour_source") == "photos") else None) or _pick("w" + key, WALL_COLOURS),
             "roofColour": b.get("roof_colour") or _pick("r" + key, ROOF_COLOURS),
             "type": b.get("type"),
             "roofShape": b.get("roof_shape"),
         })
 
-    all_roads = json.loads((world / "roads.json").read_text())
     local = [dict(r, points=[(x - c0, y - r0) for x, y in r["points"]]) for r in all_roads if r["type"] in CRISP_ROADS]
     footpaths, kerbs = _footpaths_and_kerbs(local, surf, ids, M)
     for line in footpaths:
@@ -171,7 +192,7 @@ def export(area: Area) -> Path:
     (out / "height.bin").write_bytes(hgrid.tobytes())
     (out / "ground.jpg").unlink(missing_ok=True)
     (out / "surface.bin").write_bytes(np.ascontiguousarray(surf, dtype=np.uint8).tobytes())
-    path = [[round(c["x"] - c0, 2), round(c["y"] - r0, 2)] for c in drive]
+    path = tracks[0]["path"]
     roads = _named_roads(json.loads((world / "roads.json").read_text()), c0, r0, W, H)
     medians = []
     for m in json.loads((world / "medians.json").read_text()):
@@ -218,9 +239,9 @@ def export(area: Area) -> Path:
         "height_step": HEIGHT_STEP, "height_size": [hgrid.shape[1], hgrid.shape[0]],
         "tiles": tiles, "minimap": {"file": "minimap.jpg", "px_per_m": MINIMAP_PX_PER_M}, "detail_box": detail.box,
         "axes": "x = east, z = south (metres from the north-west corner); height.bin is metres above base_m",
-        "base_m": round(base_m, 2), "offset_in_world": [c0, r0],
+        "base_m": round(base_m, 2), **({} if public else {"offset_in_world": [c0, r0]}),
         "materials": names, "buildings": buildings, "trees": trees,
-        "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
+        "drive_path": path, "tracks": tracks, **({} if public else {"home": path[0]}), "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
                       if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "lilies": _lilies(dam_walls, surf, M), "bus_lines": _bus_lines(area, c0, r0, W, H), "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
@@ -331,10 +352,98 @@ def _dam_walls(area: Area, c0: int, r0: int, height, surf, solid, M) -> list[dic
     return out
 
 
+TRACK_ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service", "living_street",
+               "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
+
+
+def _tracks(area: Area, roads: list[dict], c0: int, r0: int, W: int, H: int) -> list[dict]:
+    """Each `[[track]]`: its `via` places joined by the shortest drive along the streets."""
+    import heapq
+    path = ROOT / "landmarks.toml"
+    cfgs = _landmarks().get("track", []) if path.exists() else []
+    if not cfgs:
+        return []
+    els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
+    nodes = {e["id"]: e for e in els if e["type"] == "node" and "lat" in e}
+    ways = {e["id"]: e for e in els if e["type"] == "way" and "nodes" in e}
+    grid = lambda n: (lambda p: (p[0] - c0, p[1] - r0))(area.to_grid(n["lat"], n["lon"]))
+    drivable = [dict(r, points=[(x - c0, y - r0) for x, y in _densify(r["points"], 8)]) for r in roads if r["type"] in TRACK_ROADS]
+    key = lambda p: (round(p[0], 1), round(p[1], 1))
+    adj: dict = {}
+    link = lambda a, b, w: (adj.setdefault(a, []).append((b, w)), adj.setdefault(b, []).append((a, w)))
+    for r in drivable:
+        cost = 3.0 if r["type"] == "service" and r.get("name") is None else 1.0
+        for a, b in zip(r["points"], r["points"][1:]):
+            link(key(a), key(b), math.dist(a, b) * cost)
+    # Join carriageways and ways whose ends stop just short of each other.
+    bins: dict = {}
+    for k in adj:
+        bins.setdefault((int(k[0] // 6), int(k[1] // 6)), []).append(k)
+    for k in list(adj):
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for q in bins.get((int(k[0] // 6) + i, int(k[1] // 6) + j), []):
+                    if q != k and math.dist(k, q) < 4:
+                        link(k, q, math.dist(k, q) + 2)
+    pts = list(adj)
+
+    def place(v):
+        if "junction" in v:
+            a, b = ([p for r in drivable if r.get("name") == n for p in r["points"]] for n in v["junction"])
+            return min(((math.dist(p, q), p) for p in a for q in b), default=(0, None))[1]
+        if "osm_way" in v:
+            way = ways.get(v["osm_way"])
+            return grid(nodes[way["nodes"][0 if v.get("end", "first") == "first" else -1]]) if way else None
+        if "near_osm_way" in v:
+            way = ways.get(v["near_osm_way"])
+            ring = [grid(nodes[n]) for n in way["nodes"] if n in nodes] if way else []
+            return (sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)) if ring else None
+        return grid({"lat": v["lat"], "lon": v["lon"]})
+
+    def route(a, b):
+        dist, prev, todo = {a: 0.0}, {}, [(0.0, a)]
+        while todo:
+            d, u = heapq.heappop(todo)
+            if u == b:
+                break
+            if d > dist[u]:
+                continue
+            for v, w in adj[u]:
+                if d + w < dist.get(v, math.inf):
+                    dist[v], prev[v] = d + w, u
+                    heapq.heappush(todo, (d + w, v))
+        if b not in prev and a != b:
+            return None
+        out = [b]
+        while out[-1] != a:
+            out.append(prev[out[-1]])
+        return out[::-1]
+
+    out = []
+    for cfg in cfgs:
+        stops = [place(v) for v in cfg["via"]]
+        if any(p is None for p in stops):
+            print(f"  track {cfg['name']}: a place was not found")
+            continue
+        stops = [min(pts, key=lambda q: math.dist(q, p)) for p in stops]
+        line = [stops[0]]
+        for a, b in zip(stops, stops[1:]):
+            leg = route(a, b)
+            if leg is None:
+                print(f"  track {cfg['name']}: no road between two places")
+                line = None
+                break
+            line += leg[1:]
+        if not line or not all(0 <= x < W and 0 <= y < H for x, y in line):
+            continue
+        out.append({"name": cfg["name"], "blurb": cfg.get("blurb", ""), "path": [[round(x, 2), round(y, 2)] for x, y in _densify(line, 6)]})
+    return out
+
+
 def _lilies(dam_walls: list[dict], surf, M) -> list[list[float]]:
     """Lily pads `[x, z, radius, turn, flower]` on the water by one end of each `[[lilies]]` dam wall."""
     path = ROOT / "landmarks.toml"
-    cfgs = tomllib.loads(path.read_text()).get("lilies", []) if path.exists() else []
+    cfgs = _landmarks().get("lilies", []) if path.exists() else []
     H, W = surf.shape
     rng = random.Random(7)
     out = []
@@ -367,7 +476,7 @@ def _lilies(dam_walls: list[dict], surf, M) -> list[list[float]]:
 def _playgrounds(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
     """Each `[[playground]]` with its OSM equipment, and a fence just inside its outline with a gate toward a road."""
     path = ROOT / "landmarks.toml"
-    cfgs = tomllib.loads(path.read_text()).get("playground", []) if path.exists() else []
+    cfgs = _landmarks().get("playground", []) if path.exists() else []
     if not cfgs:
         return []
     els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
@@ -456,7 +565,7 @@ def _playgrounds(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
 def _entry_signs(area: Area, roads: list[dict], c0: int, r0: int, surf, M) -> list[dict]:
     """A freestanding sign for each `[[entry_sign]]`, inside its OSM area where it comes closest to the named road."""
     path = ROOT / "landmarks.toml"
-    cfgs = tomllib.loads(path.read_text()).get("entry_sign", []) if path.exists() else []
+    cfgs = _landmarks().get("entry_sign", []) if path.exists() else []
     if not cfgs:
         return []
     els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
@@ -486,7 +595,7 @@ def _entry_signs(area: Area, roads: list[dict], c0: int, r0: int, surf, M) -> li
 def _shop_signs(world: Path, roads: list[dict], c0: int, r0: int, W: int, H: int) -> list[dict]:
     """A shopfront sign for each `[[shop]]`: on a named OSM building, or the nearest building to a spot along a street."""
     path = ROOT / "landmarks.toml"
-    shops = tomllib.loads(path.read_text()).get("shop", []) if path.exists() else []
+    shops = _landmarks().get("shop", []) if path.exists() else []
     if not shops:
         return []
     blds = [dict(b, ring=[(x - c0, y - r0) for x, y in b["footprint"][0]]) for b in json.loads((world / "buildings.json").read_text())]
@@ -688,7 +797,7 @@ def _osm_shops(area: Area, world: Path, roads: list[dict], c0: int, r0: int, W: 
 def _park_road_signs(area: Area, c0: int, r0: int, props: list[dict], surf, M) -> list[dict]:
     """A fire danger sign at the gate of each `[[park_road]]` and numbered section signs where its picnic spots start."""
     path = ROOT / "landmarks.toml"
-    cfgs = tomllib.loads(path.read_text()).get("park_road", []) if path.exists() else []
+    cfgs = _landmarks().get("park_road", []) if path.exists() else []
     if not cfgs:
         return []
     els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
@@ -827,7 +936,7 @@ def _wildlife_spots(kind: str, line, within: float, surf, solid, M, most: int = 
 
 def _detail_ways(area: Area, c0: int, r0: int) -> list:
     path = ROOT / "landmarks.toml"
-    wanted = tomllib.loads(path.read_text()).get("detail", []) if path.exists() else []
+    wanted = _landmarks().get("detail", []) if path.exists() else []
     if not wanted:
         return []
     els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
@@ -985,7 +1094,7 @@ def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> lis
     H, W = surf.shape
     asphalt = np.argwhere(surf == M["asphalt"])
     out = []
-    for sg in tomllib.loads(path.read_text()).get("sign", []):
+    for sg in _landmarks().get("sign", []):
         if "next_to" in sg:
             anchor = next((o for o in out if o["kind"] == sg["next_to"]), None)
             if not anchor:
@@ -1011,6 +1120,10 @@ def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> lis
             out.append({"kind": "no_right_turn", "x": round(qx - dx * 4 + dz * side, 2),
                         "z": round(qz - dz * 4 - dx * side, 2), "facing": _heading(-dx, -dz)})
         else:
+            if "lat" in sg:
+                sg = dict(sg, x=_CTX["area"].to_grid(sg["lat"], sg["lon"])[0], y=_CTX["area"].to_grid(sg["lat"], sg["lon"])[1])
+            if "target_lat" in sg:
+                sg = dict(sg, target_x=_CTX["area"].to_grid(sg["target_lat"], sg["target_lon"])[0], target_y=_CTX["area"].to_grid(sg["target_lat"], sg["target_lon"])[1])
             x, z = sg["x"] - c0, sg["y"] - r0
             if not (0 <= x < W and 0 <= z < H):
                 continue
@@ -1028,7 +1141,7 @@ def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> lis
 
 def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
     path = ROOT / "landmarks.toml"
-    groups = tomllib.loads(path.read_text()).get("critters", []) if path.exists() else []
+    groups = _landmarks().get("critters", []) if path.exists() else []
     if not groups:
         return []
     els = json.loads((DATA / "osm" / f"{area.name}.json").read_text())["elements"]
@@ -1066,7 +1179,7 @@ def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
 def _fences(area: Area, c0: int, r0: int, signs: list[dict], surf, solid, ids, M) -> list[dict]:
     """Fences along the side of an OSM area that faces a sign, with an open gate at the middle; marks them solid."""
     path = ROOT / "landmarks.toml"
-    specs = tomllib.loads(path.read_text()).get("fence", []) if path.exists() else []
+    specs = _landmarks().get("fence", []) if path.exists() else []
     if not specs:
         return []
     H, W = surf.shape

@@ -1,5 +1,15 @@
-# Hand-placed real-world features the map sources lack. x, y are world grid metres (x east, y south).
+# Hand-placed real-world features the map sources lack, placed by lat/lon (private ones live in landmarks.local.toml).
 # facing_deg: compass heading the sign face points to (default: toward the nearest road).
+
+[[sign]]
+kind = "place_sign"
+name = "Manly Dam"
+lat = -33.781239
+lon = 151.258454
+target_lat = -33.781532
+target_lon = 151.255671
+# Faces traffic heading south-west down King Street, toward the dam.
+facing_deg = 33
 
 # Wildlife that roams inside an OSM area.
 [[critters]]
@@ -7,8 +17,6 @@ kind = "bush_turkey"
 area_osm_way = 605419690  # King Reserve South
 count = 6
 
-# Placed relative to another sign: `along` metres to its left as seen from the road, `back` metres behind it.
-# Fence along the side of an OSM area nearest a sign, `inset` metres inside it, with an open gate at the middle.
 # Extra places drawn in full detail (sharp ground, kerbs, signs, dense trees), besides the race routes.
 [[detail]]
 osm_way = 23051518  # the park road through Manly Dam, from the King Street gate past the picnic areas
@@ -140,3 +148,19 @@ end = "north"
 reach = 45
 width = 18
 count = 90
+
+# Race tracks on public roads; each `via` place is joined by the shortest drive. The first place is the start and finish.
+[[track]]
+name = "Manly Dam Adventure"
+blurb = "From the Manly Dam gate, along the park road past the picnic areas and back."
+via = [{ osm_way = 23051518, end = "first" }, { osm_way = 23051518, end = "last" }, { osm_way = 23051518, end = "first" }]
+
+[[track]]
+name = "Mermaid Pool Run"
+blurb = "From the Condamine St shops up King St to the Mermaid Pool and back."
+via = [{ junction = ["King Street", "Condamine Street"] }, { near_osm_way = 724653618 }, { junction = ["King Street", "Condamine Street"] }]
+
+[[track]]
+name = "Condamine Cruise"
+blurb = "Up Condamine St to Warringah Mall and back, dodging the B-Line."
+via = [{ junction = ["King Street", "Condamine Street"] }, { junction = ["Condamine Street", "Old Pittwater Road"] }, { junction = ["King Street", "Condamine Street"] }]

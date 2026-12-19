@@ -37,6 +37,7 @@ export class Controls {
       handbrake: on(k.handbrake), resetHeld: on(k.reset), hornHeld: on(k.horn),
       boostHeld: on(k.boost),
       startHeld: on(k.start) || (seat < 2 && on('Enter')), viewHeld: seat < 2 && on('Tab'), aHeld: on(k.handbrake) || on(k.start) || (seat < 2 && on('Enter')),
+      prevHeld: seat < 2 && on('BracketLeft'), nextHeld: seat < 2 && (on('BracketRight') || on('KeyT')),
       name: null,
     };
     let s = keys;
@@ -48,12 +49,13 @@ export class Controls {
         resetHeld: value(b[BTN.Y]) > 0.5, hornHeld: value(b[BTN.B]) > 0.5,
         boostHeld: value(b[BTN.X]) > 0.5,
         startHeld: value(b[BTN.MENU]) > 0.5, viewHeld: value(b[BTN.VIEW]) > 0.5, aHeld: value(b[BTN.A]) > 0.5,
+        prevHeld: value(b[BTN.LB]) > 0.5, nextHeld: value(b[BTN.RB]) > 0.5,
         name: g.id.replace(/\(.*?\)/g, '').trim() || 'Controller',
       };
       // The keyboard still drives this seat alongside its controller.
       for (const f of ['throttle', 'brake']) s[f] = Math.max(s[f], keys[f]);
       if (keys.steer) s.steer = keys.steer;
-      for (const f of ['handbrake', 'resetHeld', 'hornHeld', 'boostHeld', 'startHeld', 'viewHeld', 'aHeld']) s[f] ||= keys[f];
+      for (const f of ['handbrake', 'resetHeld', 'hornHeld', 'boostHeld', 'startHeld', 'viewHeld', 'aHeld', 'prevHeld', 'nextHeld']) s[f] ||= keys[f];
     }
     const p = this.prev[seat];
     s.reset = s.resetHeld && !p.resetHeld;
@@ -62,6 +64,8 @@ export class Controls {
     s.a = s.aHeld && !p.aHeld;
     s.horn = s.hornHeld && !p.hornHeld;
     s.boost = s.boostHeld && !p.boostHeld;
+    s.prev = s.prevHeld && !p.prevHeld;
+    s.next = s.nextHeld && !p.nextHeld;
     this.prev[seat] = s;
     return s;
   }

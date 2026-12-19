@@ -365,11 +365,13 @@ export function buildCourse3d(scene3, race, ground) {
     group.add(banner);
   });
   group.add(startLine(race.course.start, ground));
-  const home = new THREE.Sprite(new THREE.SpriteMaterial({ map: homeTexture(), depthWrite: false }));
-  const st = race.course.start;
-  home.scale.set(3.2, 3.2, 1);
-  home.position.set(st.x, ground.heightAt(st.x, st.z) + 8.2, st.z);
-  group.add(home);
+  const at = race.scene?.home;
+  if (at) {
+    const home = new THREE.Sprite(new THREE.SpriteMaterial({ map: homeTexture(), depthWrite: false }));
+    home.scale.set(3.2, 3.2, 1);
+    home.position.set(at[0], ground.heightAt(at[0], at[1]) + 8.2, at[1]);
+    group.add(home);
+  }
   scene3.add(group);
 
   // One beacon per player at their next checkpoint, seen only by that player's camera.

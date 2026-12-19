@@ -9,3 +9,5 @@ data/
 .venv/
 __pycache__/
 .DS_Store
+area.local.toml
+landmarks.local.toml

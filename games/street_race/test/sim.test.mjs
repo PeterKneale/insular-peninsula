@@ -413,4 +413,14 @@ check('crashing into traffic sends police after you', ev2.some(e => e.type === '
   check('you can drive over a road median', past > 4 && ev.some(e => e.type === 'kerb' && e.car === 0), `${past.toFixed(1)} m past it`);
 }
 
+{
+  const race = fresh(), names = race.tracks.map(t => t.name), bad = [];
+  for (let i = 0; i < race.tracks.length; i++) {
+    race.setTrack(i);
+    const c = race.course;
+    if (c.checkpoints.length < 8 || !ground.isRoad(c.start.x, c.start.z) || race.cars.some(car => ground.blocked(car.x, car.z))) bad.push(names[i]);
+  }
+  check('every track has a start on the road and checkpoints', race.tracks.length > 1 && !bad.length, `${names.join(', ')}${bad.length ? ` · bad: ${bad.join(', ')}` : ''}`);
+}
+
 process.exit(failed ? 1 : 0);

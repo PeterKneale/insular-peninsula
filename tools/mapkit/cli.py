@@ -1,6 +1,6 @@
 import argparse
 
-from . import facades, gamedata, osm, phone, preview, viewer, world
+from . import facades, gamedata, osm, phone, preview, site, viewer, world
 from .config import Area
 
 
@@ -19,7 +19,9 @@ def main(argv=None):
     sub.add_parser("all", help="index, build, preview and export the viewer (does not pull)")
     sub.add_parser("viewer", help="export the area around the drive for the 3D viewer")
     sub.add_parser("facades", help="sample building wall colours from drive photos, then rebuild")
-    sub.add_parser("gamedata", help="export smooth scene data for games to data/gamedata/<name>/")
+    gd = sub.add_parser("gamedata", help="export smooth scene data for games to data/gamedata/<name>/")
+    gd.add_argument("--public", action="store_true", help="a shareable copy without the drive, home or photo colours, to data/gamedata/<name>_public/")
+    sub.add_parser("site", help="build the GitHub Pages site (game + public map) in data/site/")
     g = sub.add_parser("play", help="serve the project and open a game in the browser")
     g.add_argument("game", nargs="?", default="street_race")
     g.add_argument("--port", type=int, default=8766)
@@ -53,7 +55,9 @@ def main(argv=None):
         preview.render(world.build(area))
         viewer.export(area)
     elif args.cmd == "gamedata":
-        gamedata.export(area)
+        gamedata.export(area, public=args.public)
+    elif args.cmd == "site":
+        site.build(area)
     elif args.cmd == "play":
         viewer.serve(args.port, not args.no_open, root=viewer.DATA.parent, path=f"games/{args.game}/")
     elif args.cmd == "viewer":

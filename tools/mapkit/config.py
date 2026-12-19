@@ -17,8 +17,11 @@ class Area:
 
     @classmethod
     def load(cls, path: Path = ROOT / "area.toml") -> "Area":
-        with open(path, "rb") as f:
-            return cls(**tomllib.load(f))
+        cfg = tomllib.loads(path.read_text())
+        local = path.with_name("area.local.toml")
+        if local.exists():
+            cfg |= {k: v for k, v in tomllib.loads(local.read_text()).items() if k in cls.__dataclass_fields__}
+        return cls(**cfg)
 
     @property
     def proj(self) -> "LocalProjection":
@@ -56,3 +59,9 @@ class LocalProjection:
 
     def to_latlon(self, x, y):
         return self.lat0 + y / self.m_per_deg_lat, self.lon0 + x / self.m_per_deg_lon
+
+
+def local_settings() -> dict:
+    """Private settings kept out of git (area.local.toml)."""
+    path = ROOT / "area.local.toml"
+    return tomllib.loads(path.read_text()) if path.exists() else {}

@@ -61,8 +61,9 @@
   #centre { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 90px; font-weight: 900; text-shadow: 0 4px 12px #000; pointer-events: none; }
   #centre small { display: block; font-size: 22px; font-weight: 600; margin-top: 10px; }
   #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #10202e; }
+  #trackmap { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); border: 3px solid #fff; border-radius: 10px; box-shadow: 0 6px 20px #000a; pointer-events: none; }
   #hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 12px; background: rgba(0,0,0,.55); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
-  #attrib { position: absolute; right: 6px; top: 4px; font-size: 9px; opacity: .55; display: none; }
+  #attrib { position: absolute; right: 6px; bottom: 2px; font-size: 10px; opacity: .6; pointer-events: none; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -75,9 +76,11 @@
 <canvas id="view"></canvas>
 <div class="divider"></div><div class="hdivider"></div>
 <div id="centre"></div>
+<canvas id="trackmap"></canvas>
+<div id="attrib">Map data © OpenStreetMap contributors · Overture Maps Foundation · terrain from Mapzen tiles</div>
 <div id="toast"></div>
-<div id="hint">Pad: triggers gas/brake · stick steer · A handbrake · X boost · B horn · Y last checkpoint · Menu pause<br>
-Keys P1: WASD · Space handbrake · E boost · Q horn · R checkpoint · 1 start &nbsp; P2: arrows · . handbrake · right Shift boost · / horn · , checkpoint · 2 start &nbsp; Enter: both start · Tab: swap · 1 or 2 also pauses</div>
+<div id="hint">Pad: triggers gas/brake · stick steer · A handbrake · X boost · B horn · Y last checkpoint · Menu pause · LB/RB change track<br>
+Keys P1: WASD · Space handbrake · E boost · Q horn · R checkpoint · 1 start &nbsp; P2: arrows · . handbrake · right Shift boost · / horn · , checkpoint · 2 start &nbsp; Enter: both start · Tab: swap · 1 or 2 also pauses · [ ] or T: track</div>
 <div id="loading">Loading the neighbourhood…</div>
 <script type="module" src="src/main.js"></script>
 </body>
