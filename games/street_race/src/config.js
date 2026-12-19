@@ -87,4 +87,9 @@ export const CARS = [
   { id: 'ute', name: 'Ute', blurb: 'Tough, heavy and happy on the grass.', top: 27, accel: 9, grip: 1, steer: 0.9, tough: 1.35, mass: 1.4, offroad: 0.35 },
   { id: 'van', name: 'Delivery Van', blurb: 'Slow, but wins every shoving match.', top: 25, accel: 8, grip: 0.85, steer: 0.82, tough: 1.7, mass: 1.8, offroad: 0.1 },
 ];
-export const carSpec = id => CARS.find(c => c.id === id) || CARS[1];
+// Traffic-only vehicles; length and width in metres.
+export const NPC_VEHICLES = [
+  { id: 'bus', name: 'School Bus', top: 20, accel: 5, grip: 0.8, steer: 0.7, tough: 4, mass: 5, offroad: 0, length: 11, width: 2.5, cruise: 11 },
+  { id: 'firetruck', name: 'Fire Truck', top: 24, accel: 6, grip: 0.85, steer: 0.75, tough: 4, mass: 4.5, offroad: 0, length: 9, width: 2.5, cruise: 14, siren: true },
+];
+export const carSpec = id => CARS.find(c => c.id === id) || NPC_VEHICLES.find(c => c.id === id) || CARS[1];

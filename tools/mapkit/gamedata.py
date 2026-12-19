@@ -178,7 +178,9 @@ def export(area: Area) -> Path:
         "base_m": round(base_m, 2), "offset_in_world": [c0, r0],
         "materials": names, "buildings": buildings, "trees": trees,
         "drive_path": path, "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths],
-        "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs], "signs": signs, "critters": _critters(area, c0, r0),
+        "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs],
+        "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "critters": _critters(area, c0, r0),
         "files": {"height": "height.bin (float32)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post)", "ground": "ground.jpg"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],

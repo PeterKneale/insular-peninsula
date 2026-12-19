@@ -264,7 +264,8 @@ const aimAt = (car, t, back) => {
 {
   const race = new Race(scene, ground, { traffic: 8 });
   race.clock = 0; race.state = 'racing';
-  check('traffic spawns', race.npcs.length >= 6, `${race.npcs.length} cars`);
+  check('traffic spawns, with a school bus and a fire truck', race.npcs.length >= 8 && race.npcs.some(n => n.spec.id === 'bus') && race.npcs.some(n => n.spec.id === 'firetruck'), `${race.npcs.length} vehicles`);
+  let busStopped = false;
   let samples = 0, onRoad = 0, inside = 0, fastest = 0;
   for (let t = 0; t < 60; t += 1 / CFG.physicsHz) {
     race.step([{}, {}], 1 / CFG.physicsHz);
@@ -273,18 +274,20 @@ const aimAt = (car, t, back) => {
       if (ground.isRoad(n.x, n.z)) onRoad++;
       if (ground.blocked(n.x, n.z)) inside++;
       fastest = Math.max(fastest, n.speed);
+      if (n.spec.id === 'bus' && n.dwell > 0) busStopped = true;
     }
   }
   const moved = race.npcs.filter(n => n.speed > 1).length;
   check('traffic keeps to the roads', onRoad / samples > 0.85, `${(100 * onRoad / samples).toFixed(0)}% of samples on asphalt`);
   check('traffic never drives into buildings', inside === 0);
-  check('traffic keeps to the speed limit', fastest <= TRAFFIC.cruise + 0.1, `top ${(fastest * 3.6).toFixed(0)} km/h`);
+  check('traffic keeps to the speed limit', fastest <= 14.1, `top ${(fastest * 3.6).toFixed(0)} km/h`);
+  check('the school bus pulls up at a stop', busStopped);
   check('traffic keeps moving', moved >= race.npcs.length / 2, `${moved} of ${race.npcs.length} moving`);
 
   // Park a player car in front of an NPC: it should stop short.
   const car = race.cars[0];
   const left = c => { const [tx, tz] = race.graph.joint(c.edge, c.next); return Math.hypot(tx - c.x, tz - c.z); };
-  const n = race.npcs.filter(c => c.wrecked <= 0).sort((a, b) => left(b) - left(a))[0];
+  const n = race.npcs.filter(c => c.wrecked <= 0 && !c.spec.length).sort((a, b) => left(b) - left(a))[0];
   const [fx, fz] = fwd(n.heading), ahead = Math.min(25, left(n) - 4);
   car.place(n.x + fx * ahead, n.z + fz * ahead, n.heading);
   const ev = run(race, [{}, {}], 3);
@@ -293,7 +296,7 @@ const aimAt = (car, t, back) => {
     `gap ${gap.toFixed(1)} m, npc ${n.speed.toFixed(1)} m/s, placed ${ahead.toFixed(1)} m ahead, knocked ${n.knocked.toFixed(1)}`);
 
   // Ram an NPC side-on at speed: it takes damage and gets knocked.
-  const m = race.npcs.find(c => c !== n && c.wrecked <= 0);
+  const m = race.npcs.find(c => c !== n && c.wrecked <= 0 && !c.spec.length);
   m.knocked = 3; m.vx = m.vz = 0;
   const [mx, mz] = fwd(m.heading), sx = -mz, sz = mx;
   car.place(m.x + sx * 8, m.z + sz * 8, Math.atan2(-sx, sz));

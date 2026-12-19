@@ -3,6 +3,20 @@ import { CFG, carSpec } from './config.js';
 
 export const NPC_WRECK_TIME = 8;
 
+// The bus heads for the nearest stop it did not just serve.
+function goalOf(npc, graph) {
+  if (npc.spec.id !== 'bus' || !graph.stops?.length) return null;
+  if (npc.goalStop === undefined) {
+    let best = null;
+    graph.stops.forEach(([x, z], i) => {
+      const d = Math.hypot(x - npc.x, z - npc.z);
+      if (i !== npc.lastStop && (!best || d < best.d)) best = { d, i };
+    });
+    npc.goalStop = best?.i;
+  }
+  return graph.stops[npc.goalStop];
+}
+
 const fwd = h => [Math.sin(h), -Math.cos(h)];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const key = (x, z) => `${Math.round(x)},${Math.round(z)}`;
@@ -35,12 +49,35 @@ export class RoadGraph {
     }));
   }
 
+  // Roads in the largest connected network, so traffic never spawns on an island.
+  mainNetwork() {
+    if (this.main) return this.main;
+    const comp = new Array(this.roads.length).fill(-1);
+    let best = null;
+    for (let start = 0; start < this.roads.length; start++) {
+      if (comp[start] >= 0) continue;
+      const stack = [start], members = [];
+      comp[start] = start;
+      while (stack.length) {
+        const ri = stack.pop();
+        members.push(ri);
+        for (const [x, z] of this.roads[ri].points) {
+          if (!this.usable(x, z)) continue;
+          for (const o of this.at.get(key(x, z)) || []) if (comp[o.ri] < 0) { comp[o.ri] = start; stack.push(o.ri); }
+        }
+      }
+      const len = members.reduce((a, ri) => a + this.roads[ri].points.length, 0);
+      if (!best || len > best.len) best = { len, members: new Set(members) };
+    }
+    return (this.main = best?.members || new Set());
+  }
+
   usable(x, z) {
     return this.ground.inside(x - 6, z - 6) && this.ground.inside(x + 6, z + 6);
   }
 
   // Next edge from the end of `e`, avoiding an immediate U-turn unless it is a dead end.
-  next(e, rnd) {
+  next(e, rnd, goal = null) {
     const r = this.roads[e.ri], j = e.i + e.dir;
     const [x, z] = r.points[j];
     const options = (this.at.get(key(x, z)) || []).filter(o => {
@@ -49,6 +86,10 @@ export class RoadGraph {
       return this.usable(nx, nz);
     });
     if (!options.length) return { ri: e.ri, i: j, dir: -e.dir };
+    if (goal && options.length > 1 && rnd() < 0.85) {
+      const far = o => { const [nx, nz] = this.roads[o.ri].points[o.i + o.dir]; return Math.hypot(nx - goal[0], nz - goal[1]); };
+      return options.reduce((a, b) => (far(b) < far(a) ? b : a));
+    }
     return options[Math.floor(rnd() * options.length)];
   }
 
@@ -85,9 +126,13 @@ export class RoadGraph {
   }
 }
 
-export function spawnTraffic(graph, count, avoid, rnd) {
+const SPECIAL_COLOURS = { bus: 0xf2c21b, firetruck: 0xc8102e };
+
+export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types) {
   const edges = [];
+  const main = graph.mainNetwork();
   graph.roads.forEach((r, ri) => {
+    if (!main.has(ri)) return;
     for (let i = 0; i + 1 < r.points.length; i++) {
       const [x0, z0] = r.points[i], [x1, z1] = r.points[i + 1];
       if (Math.hypot(x1 - x0, z1 - z0) > 12 && graph.usable(x0, z0) && graph.usable(x1, z1)) edges.push({ ri, i, dir: 1 });
@@ -103,14 +148,15 @@ export function spawnTraffic(graph, count, avoid, rnd) {
     const x = x0 + (x1 - x0) * t + (z1 - z0) / len * off, z = z0 + (z1 - z0) * t - (x1 - x0) / len * off;
     if (avoid.some(([ax, az, d]) => Math.hypot(ax - x, az - z) < d)) continue;
     if (npcs.some(n => Math.hypot(n.x - x, n.z - z) < 30)) continue;
-    const type = TRAFFIC.types[npcs.length % TRAFFIC.types.length];
+    const type = types[npcs.length % types.length];
     npcs.push({
-      id: 100 + npcs.length, npc: true, spec: carSpec(type), type, colour: TRAFFIC.colours[npcs.length % TRAFFIC.colours.length],
+      id: 100 + npcs.length, npc: true, spec: carSpec(type), type,
+      colour: SPECIAL_COLOURS[type] ?? TRAFFIC.colours[npcs.length % TRAFFIC.colours.length],
       x, z, y: 0, heading: h, vx: 0, vz: 0, speed: TRAFFIC.cruise * 0.6, pitch: 0, roll: 0,
       health: 100, wrecked: 0, finishTime: null, edge: e, knocked: 0,
     });
     const n = npcs[npcs.length - 1];
-    n.next = graph.next(e, rnd);
+    n.next = graph.next(e, rnd, goalOf(n, graph));
     n.from = graph.start(e);
     n.s = len * t;
   }
@@ -151,7 +197,8 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
   // Slow for the bend at the end of this edge.
   const bend = Math.abs(wrap(graph.heading(npc.next) - graph.heading(npc.edge)));
   const bendSpeed = bend > 2.6 ? 2.5 : Math.max(4, TRAFFIC.cruise * (1 - bend / 2));
-  let want = Math.min(TRAFFIC.cruise, Math.sqrt(bendSpeed ** 2 + 2 * TRAFFIC.brake * 0.6 * Math.max(0, len - npc.s)));
+  const cruise = npc.spec.cruise ?? TRAFFIC.cruise;
+  let want = Math.min(cruise, Math.sqrt(bendSpeed ** 2 + 2 * TRAFFIC.brake * 0.6 * Math.max(0, len - npc.s)));
   if (offLane > 1) want = Math.min(want, 4);
 
   // Keep a gap to anything ahead in the lane.
@@ -160,8 +207,22 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
     const rx = o.x - npc.x, rz = o.z - npc.z;
     const ahead = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
     if (ahead > 0 && ahead < TRAFFIC.lookAhead && side < 2.6) {
-      const free = ahead - CFG.carLength - TRAFFIC.gap * 0.5;
+      const free = ahead - ((npc.spec.length || CFG.carLength) + (o.spec?.length || CFG.carLength)) / 2 - TRAFFIC.gap * 0.5;
       want = Math.min(want, free > 0.5 ? Math.sqrt(2 * TRAFFIC.brake * 0.5 * free) : 0);
+    }
+  }
+  // Buses pull up at stops they reach along their lane.
+  if (npc.spec.id === 'bus') {
+    if (npc.dwell > 0) {
+      npc.dwell -= dt;
+      want = 0;
+    } else {
+      graph.stops?.forEach(([sx, sz], si) => {
+        const rx = sx - npc.x, rz = sz - npc.z, ahead = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
+        if (si === npc.lastStop || side > 7 || ahead < -1 || ahead > 30) return;
+        want = Math.min(want, Math.sqrt(2 * TRAFFIC.brake * 0.4 * Math.max(0, ahead)));
+        if (ahead < 1.5 && npc.speed < 0.6) { npc.dwell = 6; npc.lastStop = si; npc.goalStop = undefined; }
+      });
     }
   }
   npc.speed += Math.max(-TRAFFIC.brake * dt, Math.min(TRAFFIC.accel * dt, want - npc.speed));
@@ -183,7 +244,7 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
       npc.s -= len;
       npc.from = [x1, z1];
       npc.edge = npc.next;
-      npc.next = graph.next(npc.edge, rnd);
+      npc.next = graph.next(npc.edge, rnd, goalOf(npc, graph));
     }
     const [ax, az] = npc.from, [bx, bz] = graph.joint(npc.edge, npc.next);
     const l2 = Math.hypot(bx - ax, bz - az) || 0.01, t = Math.min(npc.s / l2, 1);
@@ -194,7 +255,7 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
   }
 
   // Stuck with a clear wish to move: turn around.
-  npc.stuck = npc.speed < 0.5 && want > 3 ? (npc.stuck || 0) + dt : 0;
+  npc.stuck = npc.speed < 0.5 && want > 3 && !(npc.dwell > 0) ? (npc.stuck || 0) + dt : 0;
   if (npc.stuck > 3) {
     npc.edge = { ri: npc.edge.ri, i: npc.edge.i + npc.edge.dir, dir: -npc.edge.dir };
     npc.next = graph.next(npc.edge, rnd);

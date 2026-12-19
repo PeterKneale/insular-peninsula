@@ -141,6 +141,7 @@ export class Race {
     this.course = buildCourse(scene, ground);
     this.trafficCount = traffic;
     this.graph = new RoadGraph(scene.roads || [], ground);
+    this.graph.stops = scene.bus_stops || [];
     this.setTrees(scene.trees || []);
     this.reset();
   }
@@ -181,7 +182,8 @@ export class Race {
     if (this.trees) this.restoreTrees();
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    this.npcs = spawnTraffic(this.graph, this.trafficCount, this.keepClear(), this.rnd);
+    const types = this.trafficCount ? ['bus', 'firetruck', ...TRAFFIC.types] : [];
+    this.npcs = spawnTraffic(this.graph, this.trafficCount ? this.trafficCount + 2 : 0, this.keepClear(), this.rnd, types);
     for (const n of this.npcs) this.settle(n);
     for (const car of this.cars) this.settle(car);
   }
@@ -215,9 +217,9 @@ export class Race {
   }
 
   replaceNpc(old) {
-    const [fresh] = spawnTraffic(this.graph, 1, this.keepClear(), this.rnd);
+    const [fresh] = spawnTraffic(this.graph, 1, this.keepClear(), this.rnd, [old.spec.id]);
     if (!fresh) { old.wrecked = 1; return; }
-    Object.assign(fresh, { id: old.id, colour: old.colour });
+    Object.assign(fresh, { id: old.id });
     this.settle(fresh);
     this.npcs[this.npcs.indexOf(old)] = fresh;
     this.events.push({ type: 'npcspawn', car: fresh.id });
@@ -474,16 +476,21 @@ export class Race {
 
   bump(a, b) {
     if ((a.wrecked > 0 && !a.npc) || (b.wrecked > 0 && !b.npc)) return;
+    // Each vehicle is a row of circles along its length.
     const circles = c => {
-      const [fx, fz] = fwd(c.heading), off = CFG.carLength / 2 - CFG.bumpRadius;
-      return [[c.x + fx * off, c.z + fz * off], [c.x - fx * off, c.z - fz * off]];
+      const [fx, fz] = fwd(c.heading), L = c.spec.length || CFG.carLength;
+      const r = (c.spec.width || CFG.carWidth) / 2 * 1.1, off = L / 2 - r, n = Math.max(2, Math.ceil(L / (2 * r)));
+      return Array.from({ length: n }, (_, i) => {
+        const t = -off + 2 * off * i / (n - 1);
+        return [c.x + fx * t, c.z + fz * t, r];
+      });
     };
     let best = null;
     for (const p of circles(a)) for (const q of circles(b)) {
-      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-      if (!best || d < best.d) best = { d, p, q };
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]) - p[2] - q[2];
+      if (!best || d < best.gap) best = { gap: d, d: d + p[2] + q[2], p, q };
     }
-    const minD = 2 * CFG.bumpRadius;
+    const minD = best.p[2] + best.q[2];
     if (best.d >= minD) return;
     const d = Math.max(best.d, 1e-4);
     const n = [(best.p[0] - best.q[0]) / d, (best.p[1] - best.q[1]) / d]; // from b to a

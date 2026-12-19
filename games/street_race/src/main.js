@@ -245,6 +245,11 @@ function frame(now) {
   });
   course3d.update(race.cars);
   syncNpcModels();
+  const trucks = race.npcs.filter(n => n.spec.siren && n.wrecked <= 0);
+  race.cars.forEach((c, i) => {
+    const d = Math.min(Infinity, ...trucks.map(n => Math.hypot(n.x - c.x, n.z - c.z)));
+    sound.siren(i, paused || selecting ? 0 : Math.max(0, 1 - d / 160) ** 1.5);
+  });
   if (!paused) for (const n of race.npcs) emitDamage(n, dt);
   if (!paused) for (const p of smokeSources) if (Math.random() < dt * 5) particles.emit(p.x, p.y, p.z, 'bbq');
   const movers = [...race.cars, ...race.npcs];

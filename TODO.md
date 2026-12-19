@@ -4,6 +4,7 @@
 - [ ] School bus (stops at bus stops) and fire truck (lights and siren) in the traffic
 
 ## Next
+- [ ] People notice cars coming from further away and run out of the way, not just a last-second jump
 - [ ] Optional third and fourth players (four-way split screen)
 - [ ] More Manly Dam signage
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)

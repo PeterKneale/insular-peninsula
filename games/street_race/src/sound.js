@@ -59,6 +59,30 @@ export class Sound {
     sk.tone.frequency.setTargetAtTime(1000 + level * 400 + i * 70, t, 0.1);
   }
 
+  // Two-tone fire siren; level per player follows the distance to the truck.
+  siren(i, level) {
+    if (!this.sirens) {
+      const c = this.ctx;
+      this.sirens = this.pans.map(pan => {
+        const osc = c.createOscillator(), lfo = c.createOscillator(), depth = c.createGain(), f = c.createBiquadFilter(), g = c.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 780;
+        lfo.type = 'square';
+        lfo.frequency.value = 0.9;
+        depth.gain.value = 130;
+        lfo.connect(depth).connect(osc.frequency);
+        f.type = 'lowpass';
+        f.frequency.value = 2200;
+        g.gain.value = 0;
+        osc.connect(f).connect(g).connect(pan);
+        osc.start();
+        lfo.start();
+        return g;
+      });
+    }
+    this.sirens[i].gain.setTargetAtTime(level * 0.12, this.ctx.currentTime, 0.1);
+  }
+
   get blocked() {
     return this.ctx.state !== 'running';
   }
