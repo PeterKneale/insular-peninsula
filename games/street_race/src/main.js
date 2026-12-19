@@ -533,6 +533,35 @@ function emitDamage(car, dt) {
 }
 
 const overview = new THREE.PerspectiveCamera(50, 1, 1, 2000);
+const OVERVIEW_LAYER = 6;
+overview.layers.enable(OVERVIEW_LAYER);
+
+// Numbered player badges seen only from the overview camera.
+const overviewMarkers = CSS_COLOURS.map((colour, i) => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = colour;
+  x.strokeStyle = '#fff';
+  x.lineWidth = 6;
+  x.beginPath();
+  x.arc(32, 32, 27, 0, Math.PI * 2);
+  x.fill();
+  x.stroke();
+  x.fillStyle = '#fff';
+  x.font = 'bold 38px system-ui, sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillText(String(i + 1), 32, 35);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false }));
+  sprite.scale.set(0.075, 0.075, 1);
+  sprite.renderOrder = 10;
+  sprite.layers.set(OVERVIEW_LAYER);
+  scene3.add(sprite);
+  return sprite;
+});
 
 // Screen rectangles in WebGL pixels (origin bottom left): full, side by side, or quarters.
 function viewRects(n, w, h) {
@@ -603,6 +632,11 @@ function render(dt) {
     const r = rects[3], p = race.course.path, cx = p.reduce((a, q) => a + q[0], 0) / p.length, cz = p.reduce((a, q) => a + q[1], 0) / p.length;
     overview.position.set(cx, 420, cz + 160);
     overview.lookAt(cx, 0, cz);
+    overviewMarkers.forEach((m, i) => {
+      const car = race.cars[i];
+      m.visible = !!car;
+      if (car) m.position.set(car.x, car.y + 8, car.z);
+    });
     overview.aspect = r.w / r.h;
     overview.updateProjectionMatrix();
     renderer.setViewport(r.x, r.y, r.w, r.h);
