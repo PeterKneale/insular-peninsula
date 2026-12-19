@@ -150,7 +150,10 @@ const nearestTree = (race, car) => {
       const h = Math.atan2(t.x - car.x, -(t.z - car.z)), [fx, fz] = fwd(h);
       const sx = t.x - fx * 12, sz = t.z - fz * 12;
       let clear = true;
-      for (let k = 12; k >= 4 && clear; k--) clear = !race.footprintHits(t.x - fx * k, t.z - fz * k, h).length;
+      for (let k = 12; k >= 3 && clear; k -= 0.5) {
+        const px = t.x - fx * k, pz = t.z - fz * k;
+        clear = !race.footprintHits(px, pz, h).length && race.cars.every(c => c === car || Math.hypot(c.x - px, c.z - pz) > 5);
+      }
       if (clear) { best = t; bd = d; }
     }
   }
