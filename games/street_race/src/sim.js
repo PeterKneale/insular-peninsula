@@ -1,0 +1,369 @@
+// Race rules and car physics; no rendering, so it runs in Node for tests.
+import { CFG, SURFACES, SURFACE_OF } from './config.js';
+
+// Heading h: 0 faces north (-z), increasing clockwise. Forward is (sin h, -cos h).
+export const fwd = h => [Math.sin(h), -Math.cos(h)];
+export const right = h => [Math.cos(h), Math.sin(h)];
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+export class Ground {
+  constructor(scene, height, surface, solid) {
+    this.W = scene.width;
+    this.D = scene.depth;
+    this.height = height;
+    this.surface = surface;
+    this.solid = solid;
+    this.materials = scene.materials;
+  }
+
+  heightAt(x, z) {
+    const fx = Math.min(Math.max(x - 0.5, 0), this.W - 1.001);
+    const fz = Math.min(Math.max(z - 0.5, 0), this.D - 1.001);
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const W = this.W, h = this.height;
+    const a = h[j * W + i], b = h[j * W + i + 1], c = h[(j + 1) * W + i], d = h[(j + 1) * W + i + 1];
+    return (1 - v) * ((1 - u) * a + u * b) + v * ((1 - u) * c + u * d);
+  }
+
+  inside(x, z) {
+    return x >= 0 && z >= 0 && x < this.W && z < this.D;
+  }
+
+  surfaceAt(x, z) {
+    if (!this.inside(x, z)) return SURFACES.rough;
+    const name = this.materials[this.surface[Math.floor(z) * this.W + Math.floor(x)]];
+    return SURFACES[SURFACE_OF[name] ?? 'soft'];
+  }
+
+  isWater(x, z) {
+    return this.inside(x, z) && this.materials[this.surface[Math.floor(z) * this.W + Math.floor(x)]] === 'water';
+  }
+
+  isRoad(x, z) {
+    return this.inside(x, z) && this.materials[this.surface[Math.floor(z) * this.W + Math.floor(x)]] === 'asphalt';
+  }
+
+  blocked(x, z) {
+    return !this.inside(x, z) || this.solid[Math.floor(z) * this.W + Math.floor(x)] !== 0;
+  }
+}
+
+/** Moves a point to the middle of the nearest road, measured across the direction of travel. */
+export function snapToRoad(ground, x, z, heading, reach = 16) {
+  let best = null;
+  for (let r = 0; r <= reach && !best; r += 0.5) {
+    for (let a = 0; a < 16; a++) {
+      const px = x + r * Math.cos(a * Math.PI / 8), pz = z + r * Math.sin(a * Math.PI / 8);
+      if (ground.isRoad(px, pz)) { best = [px, pz]; break; }
+    }
+    if (r === 0 && ground.isRoad(x, z)) best = [x, z];
+  }
+  if (!best) return [x, z];
+  const [rx, rz] = right(heading);
+  let lo = 0, hi = 0;
+  while (lo > -12 && ground.isRoad(best[0] + rx * (lo - 0.5), best[1] + rz * (lo - 0.5))) lo -= 0.5;
+  while (hi < 12 && ground.isRoad(best[0] + rx * (hi + 0.5), best[1] + rz * (hi + 0.5))) hi += 0.5;
+  const mid = (lo + hi) / 2;
+  return [best[0] + rx * mid, best[1] + rz * mid];
+}
+
+/** Start line and ordered checkpoints along the recorded drive; the last checkpoint is the finish at the start line. */
+export function buildCourse(scene, ground) {
+  const raw = scene.drive_path;
+  const path = raw.map((p, i) => {
+    const q = raw[Math.min(i + 1, raw.length - 1)], o = raw[Math.max(i - 1, 0)];
+    return snapToRoad(ground, p[0], p[1], Math.atan2(q[0] - o[0], -(q[1] - o[1])));
+  });
+  const along = [0];
+  for (let i = 1; i < path.length; i++) {
+    along.push(along[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  }
+  const pointAt = d => {
+    let i = along.findIndex(a => a >= d);
+    if (i <= 0) i = Math.max(1, i === -1 ? path.length - 1 : 1);
+    const t = Math.min(Math.max((d - along[i - 1]) / Math.max(along[i] - along[i - 1], 1e-6), 0), 1);
+    const [x0, z0] = path[i - 1], [x1, z1] = path[i];
+    return { x: x0 + (x1 - x0) * t, z: z0 + (z1 - z0) * t, heading: Math.atan2(x1 - x0, -(z1 - z0)) };
+  };
+  const total = along[along.length - 1];
+  const start = pointAt(CFG.startAlong);
+  const checkpoints = [];
+  for (let d = CFG.startAlong + CFG.checkpointSpacing; d < total - CFG.checkpointSpacing / 2; d += CFG.checkpointSpacing) {
+    checkpoints.push(pointAt(d));
+  }
+  checkpoints.push({ ...start, finish: true });
+  return { start, checkpoints, length: total - CFG.startAlong, path };
+}
+
+export class Car {
+  constructor(id, x, z, heading) {
+    this.id = id;
+    this.place(x, z, heading);
+    this.health = 100;
+    this.next = 0;
+    this.wrecked = 0;
+    this.frozen = 0;
+    this.finishTime = null;
+    this.y = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.speed = 0;
+  }
+
+  place(x, z, heading) {
+    this.x = x;
+    this.z = z;
+    this.heading = heading;
+    this.vx = 0;
+    this.vz = 0;
+  }
+}
+
+export class Race {
+  constructor(scene, ground) {
+    this.ground = ground;
+    this.course = buildCourse(scene, ground);
+    this.reset();
+  }
+
+  reset() {
+    const { start } = this.course;
+    const [fx, fz] = fwd(start.heading), [rx, rz] = right(start.heading);
+    // Two abreast, a few metres behind the line; player 1 on the left.
+    this.cars = [-1, 1].map((side, id) =>
+      new Car(id, start.x - fx * 8 + rx * side * 2.2, start.z - fz * 8 + rz * side * 2.2, start.heading));
+    this.state = 'countdown';
+    this.clock = -CFG.countdown;
+    this.winner = null;
+    this.overAt = null;
+    this.events = [];
+    for (const car of this.cars) this.settle(car);
+  }
+
+  get countdown() {
+    return Math.max(0, -this.clock);
+  }
+
+  step(inputs, dt) {
+    this.events = [];
+    this.clock += dt;
+    if (this.state === 'countdown' && this.clock >= 0) {
+      this.state = 'racing';
+      this.events.push({ type: 'go' });
+    }
+    const live = this.state !== 'countdown';
+    this.cars.forEach((car, i) => this.drive(car, inputs[i] || {}, live ? dt : 0, dt));
+    if (live) this.bump(this.cars[0], this.cars[1]);
+    for (const car of this.cars) {
+      this.settle(car);
+      if (live) this.progress(car);
+    }
+    if (this.winner !== null && this.state === 'racing') {
+      const allDone = this.cars.every(c => c.finishTime !== null);
+      if (allDone || this.clock - this.overAt >= CFG.afterFinish) this.state = 'over';
+    }
+  }
+
+  drive(car, input, dt, realDt) {
+    if (car.finishTime !== null && this.state !== 'racing') return;
+    if (car.wrecked > 0) {
+      car.wrecked -= realDt;
+      if (car.wrecked <= 0) this.respawn(car, true);
+      return;
+    }
+    if (car.frozen > 0) {
+      car.frozen -= realDt;
+      return;
+    }
+    if (input.reset && dt > 0) {
+      this.respawn(car, false);
+      car.frozen = CFG.resetFreeze;
+      return;
+    }
+    if (dt === 0) return;
+
+    const g = this.ground;
+    const surf = g.surfaceAt(car.x, car.z);
+    let [fx, fz] = fwd(car.heading), [rx, rz] = right(car.heading);
+    let vf = car.vx * fx + car.vz * fz;
+    let vs = car.vx * rx + car.vz * rz;
+    const throttle = input.throttle || 0, brake = input.brake || 0, steer = input.steer || 0;
+    const top = CFG.maxSpeed * surf.max * (CFG.damageSpeedFloor + (1 - CFG.damageSpeedFloor) * car.health / 100);
+
+    if (throttle > 0 && vf < top) vf += CFG.accel * throttle * dt * (1 - 0.5 * Math.max(vf, 0) / top);
+    if (brake > 0) {
+      if (vf > 0.5) vf -= CFG.brake * brake * dt;
+      else vf = Math.max(vf - CFG.reverseAccel * brake * dt, -CFG.reverseMax);
+    }
+    vf -= vf * (CFG.rolling + surf.drag * 0.5) * dt;
+    if (vf > top) vf -= (vf - top) * 2 * dt;
+    const slope = (g.heightAt(car.x + fx, car.z + fz) - g.heightAt(car.x - fx, car.z - fz)) / 2;
+    vf -= 9.8 * slope * CFG.slopeEffect * dt;
+    vs *= Math.exp(-(input.handbrake ? CFG.driftGrip : CFG.grip) * surf.grip * dt);
+    if (input.handbrake) vf -= vf * 0.6 * dt;
+
+    const grip = Math.min(Math.abs(vf) / 5, 1);
+    let turn = steer * CFG.steerRate * grip / (1 + Math.abs(vf) / CFG.steerFalloff) * Math.sign(vf);
+    if (input.handbrake) turn *= 1.4;
+    car.heading = wrap(car.heading + turn * dt);
+    [fx, fz] = fwd(car.heading);
+    [rx, rz] = right(car.heading);
+    car.vx = fx * vf + rx * vs;
+    car.vz = fz * vf + rz * vs;
+
+    const nx = car.x + car.vx * dt, nz = car.z + car.vz * dt;
+    const hits = this.footprintHits(nx, nz, car.heading);
+    if (hits.length) {
+      this.hitWall(car, hits, nx, nz);
+    } else {
+      car.x = nx;
+      car.z = nz;
+    }
+    if (g.isWater(car.x, car.z)) this.damage(car, CFG.waterDamage * dt, 'water');
+    car.speed = Math.hypot(car.vx, car.vz);
+  }
+
+  footprintHits(x, z, heading) {
+    const [fx, fz] = fwd(heading), [rx, rz] = right(heading);
+    const hl = CFG.carLength / 2, hw = CFG.carWidth / 2, hits = [];
+    for (const [a, s] of [[hl, -hw], [hl, 0], [hl, hw], [0, -hw], [0, hw], [-hl, -hw], [-hl, 0], [-hl, hw]]) {
+      const px = x + fx * a + rx * s, pz = z + fz * a + rz * s;
+      if (this.ground.blocked(px, pz)) hits.push([px, pz]);
+    }
+    return hits;
+  }
+
+  hitWall(car, hits, nx, nz) {
+    let ox = 0, oz = 0;
+    for (const [px, pz] of hits) {
+      ox += nx - px;
+      oz += nz - pz;
+    }
+    let len = Math.hypot(ox, oz);
+    if (len < 1e-6) {
+      ox = -car.vx;
+      oz = -car.vz;
+      len = Math.hypot(ox, oz) || 1;
+    }
+    const n = [ox / len, oz / len];
+    const vn = car.vx * n[0] + car.vz * n[1];
+    if (vn < 0) {
+      const impact = -vn;
+      car.vx -= (1 + CFG.wallRestitution) * vn * n[0];
+      car.vz -= (1 + CFG.wallRestitution) * vn * n[1];
+      car.vx *= 0.85;
+      car.vz *= 0.85;
+      if (impact > CFG.wallThreshold) {
+        this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage, 'wall');
+        this.events.push({ type: 'crash', car: car.id, impact });
+      }
+    }
+    // Stay put, or ease out if already overlapping (spawned or pushed into a wall).
+    if (this.footprintHits(car.x, car.z, car.heading).length) {
+      car.x += n[0] * 0.15;
+      car.z += n[1] * 0.15;
+    }
+  }
+
+  bump(a, b) {
+    if (a.wrecked > 0 || b.wrecked > 0) return;
+    const circles = c => {
+      const [fx, fz] = fwd(c.heading), off = CFG.carLength / 2 - CFG.bumpRadius;
+      return [[c.x + fx * off, c.z + fz * off], [c.x - fx * off, c.z - fz * off]];
+    };
+    let best = null;
+    for (const p of circles(a)) for (const q of circles(b)) {
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!best || d < best.d) best = { d, p, q };
+    }
+    const minD = 2 * CFG.bumpRadius;
+    if (best.d >= minD) return;
+    const d = Math.max(best.d, 1e-4);
+    const n = [(best.p[0] - best.q[0]) / d, (best.p[1] - best.q[1]) / d]; // from b to a
+    const push = (minD - d) / 2;
+    for (const [car, s] of [[a, 1], [b, -1]]) {
+      const tx = car.x + n[0] * push * s, tz = car.z + n[1] * push * s;
+      if (!this.footprintHits(tx, tz, car.heading).length) {
+        car.x = tx;
+        car.z = tz;
+      }
+    }
+    const vrel = (a.vx - b.vx) * n[0] + (a.vz - b.vz) * n[1];
+    if (vrel >= 0) return;
+    const j = -(1 + CFG.bumpRestitution) * vrel / 2;
+    a.vx += j * n[0]; a.vz += j * n[1];
+    b.vx -= j * n[0]; b.vz -= j * n[1];
+    const impact = -vrel;
+    if (impact <= CFG.bumpThreshold) return;
+    const base = (impact - CFG.bumpThreshold) * CFG.bumpDamage;
+    const nose = (car, towardOther) => {
+      const [fx, fz] = fwd(car.heading);
+      return Math.max(0, fx * towardOther[0] + fz * towardOther[1]);
+    };
+    this.damage(a, base * (1 - CFG.ramShare * nose(a, [-n[0], -n[1]])), 'bump');
+    this.damage(b, base * (1 - CFG.ramShare * nose(b, n)), 'bump');
+    this.events.push({ type: 'bump', impact });
+  }
+
+  damage(car, amount, cause) {
+    if (car.wrecked > 0 || amount <= 0) return;
+    car.health = Math.max(0, car.health - amount);
+    if (car.health === 0) {
+      car.wrecked = CFG.wreckTime;
+      car.vx = car.vz = 0;
+      car.speed = 0;
+      this.events.push({ type: 'wreck', car: car.id, cause });
+    }
+  }
+
+  respawn(car, repaired) {
+    const cps = this.course.checkpoints;
+    const from = car.next === 0 ? this.course.start : cps[car.next - 1];
+    const to = cps[Math.min(car.next, cps.length - 1)];
+    const heading = Math.atan2(to.x - from.x, -(to.z - from.z));
+    const [rx, rz] = right(heading);
+    const side = car.id === 0 ? -2.2 : 2.2;
+    car.place(from.x + rx * side, from.z + rz * side, heading);
+    if (repaired) car.health = 100;
+    car.wrecked = 0;
+    this.events.push({ type: 'respawn', car: car.id });
+  }
+
+  settle(car) {
+    const g = this.ground, [fx, fz] = fwd(car.heading), [rx, rz] = right(car.heading);
+    const hl = CFG.carLength / 2, hw = CFG.carWidth / 2;
+    const front = g.heightAt(car.x + fx * hl, car.z + fz * hl), back = g.heightAt(car.x - fx * hl, car.z - fz * hl);
+    const r = g.heightAt(car.x + rx * hw, car.z + rz * hw), l = g.heightAt(car.x - rx * hw, car.z - rz * hw);
+    car.y = (front + back + r + l) / 4;
+    car.pitch = Math.atan2(front - back, CFG.carLength);
+    car.roll = Math.atan2(r - l, CFG.carWidth);
+  }
+
+  progress(car) {
+    if (car.finishTime !== null || car.wrecked > 0) return;
+    const cp = this.course.checkpoints[car.next];
+    if (Math.hypot(car.x - cp.x, car.z - cp.z) > CFG.checkpointRadius) return;
+    car.next++;
+    this.events.push({ type: 'checkpoint', car: car.id, index: car.next });
+    if (car.next === this.course.checkpoints.length) {
+      car.finishTime = this.clock;
+      if (this.winner === null) {
+        this.winner = car.id;
+        this.overAt = this.clock;
+      }
+      this.events.push({ type: 'finish', car: car.id, time: this.clock });
+    }
+  }
+
+  /** Higher is further ahead. */
+  progressScore(car) {
+    if (car.finishTime !== null) return 1e9 - car.finishTime;
+    const cp = this.course.checkpoints[car.next];
+    return car.next * 1e5 - Math.hypot(car.x - cp.x, car.z - cp.z);
+  }
+
+  placeOf(car) {
+    const other = this.cars[1 - car.id];
+    return this.progressScore(car) >= this.progressScore(other) ? 1 : 2;
+  }
+}

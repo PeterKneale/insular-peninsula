@@ -1,0 +1,58 @@
+import math
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "data"
+
+
+@dataclass(frozen=True)
+class Area:
+    name: str
+    center_lat: float
+    center_lon: float
+    radius_m: float
+    voxel_m: float
+
+    @classmethod
+    def load(cls, path: Path = ROOT / "area.toml") -> "Area":
+        with open(path, "rb") as f:
+            return cls(**tomllib.load(f))
+
+    @property
+    def proj(self) -> "LocalProjection":
+        return LocalProjection(self.center_lat, self.center_lon)
+
+    @property
+    def size(self) -> int:
+        """Grid width and height in voxels."""
+        return int(round(2 * self.radius_m / self.voxel_m))
+
+    def bbox(self) -> tuple[float, float, float, float]:
+        """(south, west, north, east) in degrees."""
+        p = self.proj
+        s, w = p.to_latlon(-self.radius_m, -self.radius_m)
+        n, e = p.to_latlon(self.radius_m, self.radius_m)
+        return s, w, n, e
+
+    def to_grid(self, lat, lon):
+        """Lat/lon to fractional (col, row); row 0 is the north edge."""
+        x, y = self.proj.to_xy(lat, lon)
+        return (x + self.radius_m) / self.voxel_m, (self.radius_m - y) / self.voxel_m
+
+
+class LocalProjection:
+    """Tangent-plane metres east (x) and north (y) of a centre; error is centimetres over a few km."""
+
+    def __init__(self, lat0: float, lon0: float):
+        self.lat0, self.lon0 = lat0, lon0
+        phi = math.radians(lat0)
+        self.m_per_deg_lat = 111132.92 - 559.82 * math.cos(2 * phi) + 1.175 * math.cos(4 * phi)
+        self.m_per_deg_lon = 111412.84 * math.cos(phi) - 93.5 * math.cos(3 * phi)
+
+    def to_xy(self, lat, lon):
+        return (lon - self.lon0) * self.m_per_deg_lon, (lat - self.lat0) * self.m_per_deg_lat
+
+    def to_latlon(self, x, y):
+        return self.lat0 + y / self.m_per_deg_lat, self.lon0 + x / self.m_per_deg_lon

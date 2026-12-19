@@ -1,0 +1,414 @@
+import * as THREE from 'three';
+import { CFG } from './config.js';
+import { Controls } from './input.js';
+import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles } from './scene3d.js';
+import { Ground, Race, fwd } from './sim.js';
+import { Sound } from './sound.js';
+
+const DATA = new URL('../../data/gamedata/manly_vale/', location.href);
+const NAMES = ['Player 1', 'Player 2'];
+const CSS_COLOURS = ['#4f93ff', '#ff5a4f'];
+
+const loading = document.getElementById('loading');
+const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin', 'ground.jpg'];
+const VISUAL_MODULES = ['scene3d.js', 'signs.js'];
+
+async function loadData() {
+  const get = f => fetch(new URL(f, DATA), { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
+  const [d, h, s, so, tex] = await Promise.all([
+    get('scene.json').then(r => r.json()),
+    get('height.bin').then(r => r.arrayBuffer()).then(b => new Float32Array(b)),
+    get('surface.bin').then(r => r.arrayBuffer()).then(b => new Uint8Array(b)),
+    get('solid.bin').then(r => r.arrayBuffer()).then(b => new Uint8Array(b)),
+    new THREE.TextureLoader().loadAsync(new URL(`ground.jpg?t=${Date.now()}`, DATA).href),
+  ]);
+  if (h.length !== d.width * d.depth || so.length !== d.width * d.depth) throw new Error('map files are mid-write');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { data: d, ground: new Ground(d, h, s, so), groundTex: tex };
+}
+
+let { data, ground, groundTex } = await loadData();
+const race = new Race(data, ground);
+const controls = new Controls();
+const sound = new Sound();
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+const scene3 = new THREE.Scene();
+let worldRoot = null;
+let course3d = null;
+let streets = null;
+await buildVisuals('');
+const models = PLAYER_COLOURS.map(c => new CarModel(scene3, c));
+const particles = new Particles(scene3);
+const cameras = PLAYER_LAYERS.map(layer => {
+  const cam = new THREE.PerspectiveCamera(68, 1, 0.3, 900);
+  cam.layers.enable(layer);
+  return cam;
+});
+
+// Rebuilds every world mesh from the current data with freshly imported visual modules.
+async function buildVisuals(version) {
+  const q = version ? `?v=${version}` : '';
+  const [s3, sg] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
+  const root = new THREE.Group();
+  s3.buildWorld(root, data, ground, groundTex);
+  const course = s3.buildCourse3d(root, race, ground);
+  sg.buildSigns(root, data, ground);
+  if (worldRoot) {
+    scene3.remove(worldRoot);
+    disposeTree(worldRoot, groundTex);
+  }
+  scene3.background = root.background;
+  scene3.fog = root.fog;
+  scene3.add(root);
+  worldRoot = root;
+  course3d = course;
+  streets = streetIndex(data.roads || []);
+}
+
+function disposeTree(root, keep) {
+  root.traverse(o => {
+    o.geometry?.dispose();
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      for (const v of Object.values(m)) if (v?.isTexture && v !== keep) v.dispose();
+      m.dispose();
+    }
+  });
+}
+
+const stamps = {};
+async function changed(urls) {
+  let any = false;
+  for (const u of urls) {
+    const r = await fetch(u, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+    const stamp = r?.ok ? `${r.headers.get('last-modified')}|${r.headers.get('content-length')}` : null;
+    if (stamp && u in stamps && stamps[u] !== stamp) any = true;
+    if (stamp) stamps[u] = stamp;
+  }
+  return any;
+}
+
+async function watchWorld() {
+  const dataUrls = DATA_FILES.map(f => new URL(f, DATA).href);
+  const codeUrls = VISUAL_MODULES.map(m => new URL(m, import.meta.url).href);
+  await changed([...dataUrls, ...codeUrls]);
+  for (;;) {
+    await new Promise(r => setTimeout(r, 1500));
+    const dataChanged = await changed(dataUrls);
+    const codeChanged = await changed(codeUrls);
+    if (!dataChanged && !codeChanged) continue;
+    await new Promise(r => setTimeout(r, 400));
+    try {
+      if (dataChanged) {
+        const next = await loadData();
+        const oldTex = groundTex;
+        ({ data, ground, groundTex } = next);
+        groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        race.ground = ground;
+        await buildVisuals(Date.now());
+        oldTex.dispose();
+        minimapBase = makeMinimapBase();
+      } else {
+        await buildVisuals(Date.now());
+      }
+      toast('World updated');
+    } catch (e) {
+      console.error(e);
+      toast(`World update failed: ${e.message}`);
+      for (const u of [...dataUrls, ...codeUrls]) delete stamps[u];
+      await changed([...dataUrls, ...codeUrls]);
+    }
+  }
+}
+
+function toast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.style.opacity = 1;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.style.opacity = 0), 2500);
+}
+
+function streetIndex(roads) {
+  const cell = 25, grid = new Map();
+  for (const r of roads) {
+    for (let i = 1; i < r.points.length; i++) {
+      const [x0, z0] = r.points[i - 1], [x1, z1] = r.points[i];
+      const seg = { name: r.name, x0, z0, x1, z1, half: r.width / 2 + 3 };
+      for (let gx = Math.floor(Math.min(x0, x1) / cell) - 1; gx <= Math.floor(Math.max(x0, x1) / cell) + 1; gx++)
+        for (let gz = Math.floor(Math.min(z0, z1) / cell) - 1; gz <= Math.floor(Math.max(z0, z1) / cell) + 1; gz++) {
+          const k = gx * 100000 + gz;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(seg);
+        }
+    }
+  }
+  return (x, z) => {
+    let best = null, bestD = Infinity;
+    for (const s of grid.get(Math.floor(x / cell) * 100000 + Math.floor(z / cell)) || []) {
+      const dx = s.x1 - s.x0, dz = s.z1 - s.z0, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - s.x0) * dx + (z - s.z0) * dz) / L));
+      const d = Math.hypot(x - s.x0 - dx * t, z - s.z0 - dz * t);
+      if (d < s.half && d < bestD) { bestD = d; best = s.name; }
+    }
+    return best;
+  };
+}
+
+const huds = [0, 1].map(i => makeHud(i));
+const centre = document.getElementById('centre');
+let minimapBase = makeMinimapBase();
+loading.remove();
+watchWorld();
+
+let paused = false;
+let last = performance.now();
+let acc = 0;
+let lastBeep = null;
+const snap = [true, true];
+const flashUntil = [0, 0];
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const inputs = controls.poll();
+  handleMeta(inputs);
+
+  if (!paused) {
+    acc += dt;
+    const step = 1 / CFG.physicsHz;
+    let first = true;
+    while (acc >= step) {
+      race.step(inputs.map(s => ({ ...s, reset: first && s.reset })), step);
+      handleEvents(race.events);
+      first = false;
+      acc -= step;
+    }
+  }
+  inputs.forEach((s, i) => { if (s.horn) sound.horn(i); });
+  countdownBeeps();
+
+  race.cars.forEach((car, i) => {
+    models[i].update(car);
+    sound.update(i, car.speed, car.wrecked > 0 ? 0 : inputs[i].throttle, car.wrecked <= 0 && !paused);
+    if (!paused) emitDamage(car, dt);
+  });
+  course3d.update(race.cars);
+  particles.update(paused ? 0 : dt);
+  render(dt);
+  race.cars.forEach((car, i) => updateHud(i, car, inputs[i]));
+  updateCentre(inputs);
+  requestAnimationFrame(frame);
+}
+
+function handleMeta(inputs) {
+  if (inputs.some(s => s.view)) controls.swapped = !controls.swapped;
+  if (race.state === 'over') {
+    if (inputs.some(s => s.start || s.a)) restart();
+  } else if (inputs.some(s => s.start)) {
+    paused = !paused;
+  }
+}
+
+function restart() {
+  race.reset();
+  paused = false;
+  snap.fill(true);
+  lastBeep = null;
+}
+
+function handleEvents(events) {
+  for (const e of events) {
+    if (e.type === 'crash') {
+      sound.crash(e.car, e.impact);
+      controls.rumble(e.car, e.impact / 15, 180);
+      const car = race.cars[e.car], [fx, fz] = fwd(car.heading);
+      for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
+    } else if (e.type === 'bump') {
+      race.cars.forEach((car, i) => { sound.crash(i, e.impact); controls.rumble(i, e.impact / 12, 220); });
+      const [a, b] = race.cars;
+      for (let k = 0; k < 14; k++) particles.emit((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.8, (a.z + b.z) / 2, 'spark');
+      flash(0, 'BUMP!', '#ffd84a');
+      flash(1, 'BUMP!', '#ffd84a');
+    } else if (e.type === 'wreck') {
+      sound.wreck(e.car);
+      controls.rumble(e.car, 1, 600);
+      flash(e.car, 'WRECKED!', '#ff5040');
+    } else if (e.type === 'checkpoint' && !race.cars[e.car].finishTime) {
+      sound.checkpoint(e.car);
+    } else if (e.type === 'finish') {
+      if (race.winner === e.car) sound.fanfare();
+      flash(e.car, race.winner === e.car ? 'WINNER!' : 'FINISHED', '#7dff8a');
+    } else if (e.type === 'respawn') {
+      snap[e.car] = true;
+    }
+  }
+}
+
+function emitDamage(car, dt) {
+  const [fx, fz] = fwd(car.heading);
+  const x = car.x - fx * 0.5, z = car.z - fz * 0.5, y = car.y + 1.3;
+  if (car.wrecked > 0) {
+    if (Math.random() < dt * 40) particles.emit(x, y, z, 'fire');
+    if (Math.random() < dt * 20) particles.emit(x, y + 1, z, 'smoke');
+    return;
+  }
+  if (car.health < 50 && Math.random() < dt * (50 - car.health) * 0.4) particles.emit(x, y, z, 'smoke');
+  if (car.health < 25 && Math.random() < dt * 12) particles.emit(car.x + fx * 1.6, car.y + 0.9, car.z + fz * 1.6, 'fire');
+  const surf = ground.surfaceAt(car.x, car.z);
+  if (surf.max < 1 && car.speed > 6 && Math.random() < dt * car.speed) particles.emit(car.x - fx * 2, car.y + 0.3, car.z - fz * 2, 'dust');
+}
+
+function render(dt) {
+  const w = innerWidth, h = innerHeight;
+  if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+    renderer.setSize(w, h, false);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+  }
+  renderer.setScissorTest(true);
+  race.cars.forEach((car, i) => {
+    const cam = cameras[i], [fx, fz] = fwd(car.heading);
+    const behind = car.wrecked > 0 ? 14 : 9 + car.speed * 0.08;
+    const want = new THREE.Vector3(car.x - fx * behind, car.y + 3.6 + car.speed * 0.03, car.z - fz * behind);
+    want.y = Math.max(want.y, ground.heightAt(want.x, want.z) + 1.8);
+    if (snap[i]) cam.position.copy(want);
+    else cam.position.lerp(want, 1 - Math.exp(-dt * 5));
+    cam.lookAt(car.x + fx * 5, car.y + 1.4, car.z + fz * 5);
+    cam.aspect = (w / 2) / h;
+    cam.updateProjectionMatrix();
+    renderer.setViewport(i * w / 2, 0, w / 2, h);
+    renderer.setScissor(i * w / 2, 0, w / 2, h);
+    renderer.render(scene3, cam);
+    snap[i] = false;
+  });
+}
+
+function makeHud(i) {
+  const el = document.createElement('div');
+  el.className = `half p${i}`;
+  el.innerHTML = `
+    <div class="tag" style="color:${CSS_COLOURS[i]}">${NAMES[i]}</div>
+    <div class="who"></div>
+    <div class="street"></div>
+    <div class="place"></div>
+    <div class="arrow"></div><div class="dist"></div>
+    <div class="flash"></div>
+    <div class="stats"><div class="speed"></div><div class="bar"><div></div></div><div class="cp"></div><div class="time"></div></div>
+    <canvas class="mini" width="220" height="200"></canvas>`;
+  document.body.appendChild(el);
+  const q = s => el.querySelector(s);
+  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'),
+    speed: q('.speed'), bar: q('.bar div'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
+}
+
+function flash(i, text, colour) {
+  const f = huds[i].flash;
+  f.textContent = text;
+  f.style.color = colour;
+  f.style.opacity = 1;
+  flashUntil[i] = performance.now() + 1100;
+}
+
+function fmt(t) {
+  t = Math.max(0, t);
+  return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+}
+
+function updateHud(i, car, input) {
+  const hud = huds[i], cps = race.course.checkpoints;
+  hud.who.textContent = input.name ? input.name : 'Keyboard: ' + (i === 0 ? 'WASD, Space, R' : 'arrows, full stop, comma');
+  const street = streets(car.x, car.z);
+  if (street) hud.lastStreet = street;
+  hud.street.textContent = hud.lastStreet || '';
+  hud.place.textContent = car.finishTime !== null ? (race.winner === i ? '1st' : '2nd') : race.placeOf(car) === 1 ? '1st' : '2nd';
+  hud.speed.innerHTML = `${Math.round(car.speed * 3.6)} <small>km/h</small>`;
+  hud.bar.style.width = `${car.health}%`;
+  hud.bar.style.background = car.health > 60 ? '#3ddc6a' : car.health > 30 ? '#ffc93d' : '#ff4b3d';
+  hud.cp.textContent = car.finishTime !== null ? 'Finished!' : `Checkpoint ${Math.min(car.next + 1, cps.length)} of ${cps.length}${car.next === cps.length - 1 ? ' (finish)' : ''}`;
+  hud.time.textContent = car.finishTime !== null ? `Time ${fmt(car.finishTime)}` : race.state === 'countdown' ? '' : `Time ${fmt(race.clock)}`;
+  if (performance.now() > flashUntil[i]) hud.flash.style.opacity = 0;
+  if (car.wrecked > 0) {
+    hud.flash.textContent = `WRECKED! Back in ${Math.ceil(car.wrecked)}`;
+    hud.flash.style.color = '#ff5040';
+    hud.flash.style.opacity = 1;
+  }
+
+  const cp = cps[Math.min(car.next, cps.length - 1)];
+  const bearing = Math.atan2(cp.x - car.x, -(cp.z - car.z)) - car.heading;
+  hud.arrow.style.display = car.finishTime === null ? '' : 'none';
+  hud.arrow.style.transform = `rotate(${bearing}rad)`;
+  hud.dist.textContent = car.finishTime === null ? `${Math.round(Math.hypot(cp.x - car.x, cp.z - car.z))} m` : '';
+  drawMinimap(hud.mini, i);
+}
+
+function makeMinimapBase() {
+  const c = document.createElement('canvas');
+  c.width = 220;
+  c.height = 200;
+  const x = c.getContext('2d'), s = Math.min(c.width / data.width, c.height / data.depth);
+  x.globalAlpha = 0.9;
+  x.drawImage(groundTex.image, 0, 0, data.width * s, data.depth * s);
+  x.globalAlpha = 1;
+  x.strokeStyle = 'rgba(255,214,0,.85)';
+  x.lineWidth = 2;
+  x.beginPath();
+  race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * s, pz * s) : x.moveTo(px * s, pz * s)));
+  x.stroke();
+  return { canvas: c, s };
+}
+
+function drawMinimap(canvas, i) {
+  const x = canvas.getContext('2d'), s = minimapBase.s;
+  x.drawImage(minimapBase.canvas, 0, 0);
+  const cps = race.course.checkpoints, me = race.cars[i];
+  const cp = cps[Math.min(me.next, cps.length - 1)];
+  x.strokeStyle = CSS_COLOURS[i];
+  x.lineWidth = 3;
+  x.beginPath();
+  x.arc(cp.x * s, cp.z * s, 6, 0, Math.PI * 2);
+  x.stroke();
+  race.cars.forEach((car, k) => {
+    x.fillStyle = CSS_COLOURS[k];
+    x.strokeStyle = '#fff';
+    x.lineWidth = k === i ? 2 : 1;
+    x.beginPath();
+    x.arc(car.x * s, car.z * s, k === i ? 5 : 4, 0, Math.PI * 2);
+    x.fill();
+    x.stroke();
+  });
+}
+
+function countdownBeeps() {
+  if (race.state !== 'countdown') return;
+  const n = Math.ceil(race.countdown);
+  if (n !== lastBeep && n > 0 && n <= 3) sound.beep(false);
+  lastBeep = n;
+}
+
+function updateCentre(inputs) {
+  let html = '';
+  if (race.state === 'countdown') {
+    const n = Math.ceil(race.countdown);
+    html = n > 0 ? `${n}<small>Race the route back to the start line. Bump your rival, mind the houses.</small>` : '';
+  } else if (race.clock < 1 && race.state === 'racing') {
+    if (lastBeep !== 'go') { sound.beep(true); lastBeep = 'go'; }
+    html = 'GO!';
+  } else if (race.state === 'over') {
+    const w = race.winner;
+    html = `<span style="color:${CSS_COLOURS[w]}">${NAMES[w]} wins!</span><small>${fmt(race.cars[w].finishTime)} · press A or Menu to race again</small>`;
+  } else if (paused) {
+    html = 'Paused<small>Menu to carry on</small>';
+  }
+  if (sound.blocked) html += '<small style="font-size:14px">Click or press a key to turn on sound</small>';
+  const pads = inputs.filter(s => s.name).length;
+  if (pads < 2 && race.state === 'countdown') html += `<small style="font-size:15px">${pads} controller${pads === 1 ? '' : 's'} found: press a button on each Xbox controller to connect it</small>`;
+  if (centre.innerHTML !== html) centre.innerHTML = html;
+}
+
+requestAnimationFrame(frame);

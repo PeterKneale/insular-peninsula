@@ -1,0 +1,100 @@
+// Synthesised engine, crash, horn and countdown sounds; player 1 on the left speaker, player 2 on the right.
+const PAN = [-0.7, 0.7];
+
+export class Sound {
+  constructor() {
+    this.ctx = new AudioContext();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.pans = PAN.map(p => {
+      const n = this.ctx.createStereoPanner();
+      n.pan.value = p;
+      n.connect(this.master);
+      return n;
+    });
+    this.engines = this.pans.map(pan => this.engine(pan));
+    const resume = () => this.ctx.resume();
+    addEventListener('keydown', resume);
+    addEventListener('pointerdown', resume);
+  }
+
+  get blocked() {
+    return this.ctx.state !== 'running';
+  }
+
+  engine(out) {
+    const c = this.ctx, gain = c.createGain(), filter = c.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 600;
+    gain.gain.value = 0;
+    const a = c.createOscillator(), b = c.createOscillator();
+    a.type = 'sawtooth';
+    b.type = 'square';
+    a.connect(filter);
+    b.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    a.start();
+    b.start();
+    return { a, b, gain, filter };
+  }
+
+  update(i, speed, throttle, alive) {
+    const e = this.engines[i], t = this.ctx.currentTime;
+    const rpm = 42 + speed * 5.2 + throttle * 18;
+    e.a.frequency.setTargetAtTime(rpm, t, 0.05);
+    e.b.frequency.setTargetAtTime(rpm / 2, t, 0.05);
+    e.filter.frequency.setTargetAtTime(400 + throttle * 900 + speed * 25, t, 0.05);
+    e.gain.gain.setTargetAtTime(alive ? 0.05 + throttle * 0.06 : 0, t, 0.1);
+  }
+
+  noise(i, seconds, level, cutoff) {
+    const c = this.ctx, len = Math.floor(c.sampleRate * seconds);
+    const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 2);
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = buf;
+    f.type = 'lowpass';
+    f.frequency.value = cutoff;
+    g.gain.value = level;
+    src.connect(f).connect(g).connect(this.pans[i]);
+    src.start();
+  }
+
+  crash(i, impact) {
+    this.noise(i, 0.35, Math.min(1, impact / 15), 1800);
+  }
+
+  wreck(i) {
+    this.noise(i, 1.2, 0.9, 900);
+  }
+
+  tone(i, freq, seconds, type = 'square', level = 0.15) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(level, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + seconds);
+    o.connect(g).connect(i === null ? this.master : this.pans[i]);
+    o.start();
+    o.stop(t + seconds);
+  }
+
+  horn(i) {
+    this.tone(i, 392, 0.4, 'square', 0.12);
+    this.tone(i, 494, 0.4, 'square', 0.1);
+  }
+
+  beep(go) {
+    this.tone(null, go ? 880 : 440, go ? 0.6 : 0.25, 'sine', 0.3);
+  }
+
+  checkpoint(i) {
+    this.tone(i, 1047, 0.15, 'sine', 0.2);
+  }
+
+  fanfare() {
+    [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => this.tone(null, f, 0.35, 'triangle', 0.25), k * 140));
+  }
+}

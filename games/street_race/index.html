@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Street Race</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 15px system-ui, sans-serif; color: #fff; user-select: none; }
+  canvas#view { display: block; }
+  .half { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; }
+  .half.p0 { left: 0; } .half.p1 { right: 0; }
+  .divider { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #111; }
+  .tag { position: absolute; top: 12px; left: 14px; font-weight: 800; font-size: 18px; text-shadow: 0 1px 3px #000; }
+  .place { position: absolute; top: 8px; right: 16px; font-weight: 900; font-size: 44px; text-shadow: 0 2px 6px #000; }
+  .stats { position: absolute; left: 14px; bottom: 14px; text-shadow: 0 1px 3px #000; }
+  .speed { font-size: 34px; font-weight: 800; }
+  .speed small { font-size: 14px; font-weight: 600; opacity: .8; }
+  .bar { width: 190px; height: 14px; border-radius: 7px; background: rgba(0,0,0,.5); border: 2px solid rgba(255,255,255,.7); overflow: hidden; margin: 6px 0; }
+  .bar div { height: 100%; width: 100%; background: #3ddc6a; transition: width .15s; }
+  .arrow { position: absolute; top: 64px; left: 50%; width: 0; height: 0; margin-left: -18px;
+           border-left: 18px solid transparent; border-right: 18px solid transparent; border-bottom: 40px solid rgba(255,214,0,.9);
+           filter: drop-shadow(0 2px 3px #000); transform-origin: 18px 26px; }
+  .dist { position: absolute; top: 110px; left: 0; right: 0; text-align: center; font-weight: 700; text-shadow: 0 1px 3px #000; }
+  .mini { position: absolute; right: 12px; bottom: 12px; border-radius: 8px; border: 2px solid rgba(255,255,255,.7); background: #222; }
+  .flash { position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-size: 40px; font-weight: 900; text-shadow: 0 3px 8px #000; opacity: 0; transition: opacity .3s; }
+  .street { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-weight: 800; font-size: 17px; letter-spacing: .5px; text-shadow: 0 1px 3px #000; }
+  #toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .4s; pointer-events: none; z-index: 5; }
+  .who { position: absolute; top: 40px; left: 14px; font-size: 12px; opacity: .8; text-shadow: 0 1px 2px #000; }
+  #centre { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 90px; font-weight: 900; text-shadow: 0 4px 12px #000; pointer-events: none; }
+  #centre small { display: block; font-size: 22px; font-weight: 600; margin-top: 10px; }
+  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #10202e; }
+  #hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 12px; background: rgba(0,0,0,.55); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
+  #attrib { position: absolute; right: 6px; top: 4px; font-size: 9px; opacity: .55; display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="divider"></div>
+<div id="centre"></div>
+<div id="toast"></div>
+<div id="hint">Triggers: gas and brake · Left stick: steer · A: handbrake · B: horn · Y: back to last checkpoint · Menu: pause · View: swap players</div>
+<div id="loading">Loading the neighbourhood…</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

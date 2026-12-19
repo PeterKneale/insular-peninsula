@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Stopped"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/details"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/start"
+                android:layout_width="0dp"
+                android:layout_height="72dp"
+                android:layout_weight="1"
+                android:backgroundTint="@color/btn_start"
+                android:text="Start"
+                android:textColor="@color/btn_text"
+                android:textSize="20sp" />
+
+            <Space
+                android:layout_width="12dp"
+                android:layout_height="1dp" />
+
+            <Button
+                android:id="@+id/stop"
+                android:layout_width="0dp"
+                android:layout_height="72dp"
+                android:layout_weight="1"
+                android:backgroundTint="@color/btn_stop"
+                android:text="Stop"
+                android:textColor="@color/btn_text"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Settings"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView style="@style/Label" android:text="Seconds between photos" />
+        <EditText android:id="@+id/interval" style="@style/Number" />
+
+        <TextView style="@style/Label" android:text="Minimum metres moved between photos (0 = always take)" />
+        <EditText android:id="@+id/minDistance" style="@style/Number" />
+
+        <TextView style="@style/Label" android:text="Worst GPS accuracy allowed in metres (0 = take photos without GPS)" />
+        <EditText android:id="@+id/maxAccuracy" style="@style/Number" />
+
+        <TextView style="@style/Label" android:text="Announce progress every N minutes (0 = never)" />
+        <EditText android:id="@+id/announceMinutes" style="@style/Number" />
+
+        <TextView style="@style/Label" android:text="Photo resolution" />
+        <Spinner
+            android:id="@+id/resolution"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView style="@style/Label" android:text="JPEG quality (30 to 100)" />
+        <EditText android:id="@+id/jpegQuality" style="@style/Number" />
+
+        <TextView style="@style/Label" android:text="Stop when battery falls to this percent (0 = never)" />
+        <EditText android:id="@+id/stopBattery" style="@style/Number" />
+
+        <Switch
+            android:id="@+id/voice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Voice announcements" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Log"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

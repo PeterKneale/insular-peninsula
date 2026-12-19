@@ -1,0 +1,4 @@
+# Area to build. Its centre is private: set it in area.local.toml.
+name = "manly_vale"
+radius_m = 2000
+voxel_m = 1.0

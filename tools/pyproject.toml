@@ -1,0 +1,19 @@
+[project]
+name = "mapkit"
+version = "0.1.0"
+description = "Turn Map Maker drive sessions and OpenStreetMap data into a voxel game world"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "overturemaps>=2.2.0",
+    "pillow>=11.0",
+    "requests>=2.32",
+    "shapely>=2.2.0",
+]
+
+[project.scripts]
+mapkit = "mapkit.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+MapMaker.apk
+.kotlin/
+data/
+.venv/
+__pycache__/
+.DS_Store

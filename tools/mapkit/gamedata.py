@@ -1,0 +1,269 @@
+"""Smooth, engine-neutral scene data for games: heights, ground texture, buildings, trees, collision and the drive path."""
+import hashlib
+import json
+import math
+import random
+import tomllib
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from . import terrain
+from .config import DATA, ROOT, Area
+
+TEX_PX_PER_M = 4
+MARGIN_M = 150
+ROOF_COLOURS = ["#b5543c", "#8e3b2f", "#4a4f57", "#3b3b3b", "#9aa0a6", "#6b5a4e", "#a5674f"]
+WALL_COLOURS = ["#e8dcc0", "#f0eee8", "#d8bf8a", "#b0623f", "#c9b8a0", "#b8b8b0", "#9c5a3c"]
+# Trees per square metre by ground material.
+TREE_DENSITY = {"forest_floor": 1 / 35, "scrub": 1 / 90, "grass": 1 / 400, "garden": 1 / 160, "cemetery": 1 / 300}
+TREE_CLEARANCE_M = 3
+MARKED_ROADS = {"primary", "secondary", "tertiary", "residential", "unclassified", "trunk"}
+
+
+def _pick(seed: str, options: list[str]) -> str:
+    return options[int(hashlib.md5(seed.encode()).hexdigest(), 16) % len(options)]
+
+
+def _box_blur(a: np.ndarray, r: int) -> np.ndarray:
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis)
+        hi = np.take(c, np.arange(2 * r + 1, c.shape[axis]), axis=axis)
+        lo = np.take(c, np.arange(0, c.shape[axis] - 2 * r - 1), axis=axis)
+        a = (hi - lo) / (2 * r + 1)
+    return a
+
+
+def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    out = mask.copy()
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if dx * dx + dy * dy <= r * r:
+                out |= np.roll(np.roll(mask, dy, 0), dx, 1)
+    return out
+
+
+def _drive_session(caps: list[dict]) -> list[dict]:
+    by = {}
+    for c in caps:
+        by.setdefault(c["file"].split("/")[1], []).append(c)
+    return max(by.values(), key=len) if by else []
+
+
+def export(area: Area) -> Path:
+    world = DATA / "world" / area.name
+    out = DATA / "gamedata" / area.name
+    out.mkdir(parents=True, exist_ok=True)
+    man = json.loads((world / "world.json").read_text())
+    names = [m["name"] for m in man["materials"]]
+    M = {n: i for i, n in enumerate(names)}
+    surf_all = np.asarray(Image.open(world / "surface.png"))
+    ids_all = np.asarray(Image.open(world / "building_ids.png"))
+    drive = sorted(_drive_session(json.loads((world / "captures.json").read_text())), key=lambda c: c["time"])
+    if not drive:
+        raise SystemExit("No drive photos in the world: run `mapkit pull` then `mapkit all`")
+
+    xs, ys = [c["x"] for c in drive], [c["y"] for c in drive]
+    c0, r0 = max(int(min(xs) - MARGIN_M), 0), max(int(min(ys) - MARGIN_M), 0)
+    c1, r1 = min(int(max(xs) + MARGIN_M), area.size), min(int(max(ys) + MARGIN_M), area.size)
+    W, H = c1 - c0, r1 - r0
+
+    elev = terrain.elevation_grid(area)[r0:r1, c0:c1].astype(np.float64)
+    elev = _box_blur(elev, 3)
+    base_m = float(elev.min())
+    height = (elev - base_m).astype("<f4")
+    surf = surf_all[r0:r1, c0:c1].copy()
+    ids = ids_all[r0:r1, c0:c1]
+    solid = (ids > 0).astype(np.uint8)
+
+    # Buildings in the crop, as outlines in local metres.
+    buildings = []
+    for b in json.loads((world / "buildings.json").read_text()):
+        rings = [[(x - c0, y - r0) for x, y in ring] for ring in b["footprint"]]
+        if not any(0 <= x < W and 0 <= y < H for ring in rings for x, y in ring):
+            continue
+        ring = rings[0]
+        gs = [float(height[min(max(int(y), 0), H - 1), min(max(int(x), 0), W - 1)]) for x, y in ring]
+        key = b.get("osm") or str(b.get("overture"))
+        buildings.append({
+            "ring": [[round(x, 2), round(y, 2)] for x, y in ring],
+            "base": round(min(gs) - 0.3, 2),
+            "roof": round(max(gs) + max(b["height_m"], 2.5), 2),
+            "wall": b.get("wall_colour") or _pick("w" + key, WALL_COLOURS),
+            "roofColour": b.get("roof_colour") or _pick("r" + key, ROOF_COLOURS),
+            "type": b.get("type"),
+        })
+
+    # Trees: scattered by ground type, clear of roads, buildings and water.
+    hard = np.isin(surf, [M[n] for n in ("asphalt", "paving", "parking", "concrete", "water", "building_floor",
+                                         "pitch", "playground", "sand", "rail", "dirt_path", "gravel")])
+    blocked = _dilate(hard | (ids > 0), TREE_CLEARANCE_M)
+    rng = random.Random(1)
+    nprng = np.random.default_rng(1)
+    trees = []
+    for name, dens in TREE_DENSITY.items():
+        cand = np.argwhere((surf == M[name]) & ~blocked)
+        if len(cand) == 0:
+            continue
+        pick = cand[nprng.random(len(cand)) < dens]
+        for r, c in pick:
+            x, y = c + rng.random(), r + rng.random()
+            big = name == "forest_floor"
+            trees.append([round(x, 2), round(y, 2), round(rng.uniform(1.8, 3.6 if big else 3.0), 2),
+                          round(rng.uniform(7, 15 if big else 10), 1)])
+    for x, y, _, _ in trees:
+        if solid[int(y), int(x)] == 0:
+            solid[int(y), int(x)] = 2
+
+    # Ground texture: material colours, softened edges, grain on soft ground, then road centre lines.
+    pal = np.array([[int(m["color"][i:i + 2], 16) for i in (1, 3, 5)] for m in man["materials"]], dtype=np.float32)
+    pal[M["building_floor"]] = pal[M["paving"]]
+    tex = np.repeat(np.repeat(pal[surf], TEX_PX_PER_M, 0), TEX_PX_PER_M, 1)
+    soft = np.repeat(np.repeat(np.isin(surf, [M[n] for n in ("grass", "garden", "forest_floor", "scrub", "cemetery", "wetland")]),
+                               TEX_PX_PER_M, 0), TEX_PX_PER_M, 1)
+    grain = nprng.normal(0, 7, tex.shape[:2]).astype(np.float32)
+    tex += (grain * np.where(soft, 1.0, 0.35))[..., None]
+    img = Image.fromarray(np.clip(tex, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.1))
+    d = ImageDraw.Draw(img)
+    for road in json.loads((world / "roads.json").read_text()):
+        if road["type"] not in MARKED_ROADS or road.get("width_m", 0) < 6:
+            continue
+        pts = [((x - c0) * TEX_PX_PER_M, (y - r0) * TEX_PX_PER_M) for x, y in road["points"]]
+        _dashes(d, pts, on=3 * TEX_PX_PER_M, off=5 * TEX_PX_PER_M, fill=(236, 236, 228), width=1)
+    img.save(out / "ground.jpg", quality=88)
+
+    (out / "height.bin").write_bytes(np.ascontiguousarray(height).tobytes())
+    (out / "surface.bin").write_bytes(np.ascontiguousarray(surf, dtype=np.uint8).tobytes())
+    path = [[round(c["x"] - c0, 2), round(c["y"] - r0, 2)] for c in drive]
+    roads = _named_roads(json.loads((world / "roads.json").read_text()), c0, r0, W, H)
+    signs = _junction_signs(roads, surf, solid, M) + _landmark_signs(roads, height, surf, M, c0, r0)
+    for sg in signs:
+        x, y = int(sg["x"]), int(sg["z"])
+        if 0 <= x < W and 0 <= y < H and solid[y, x] == 0 and surf[y, x] != M["asphalt"]:
+            solid[y, x] = 3
+    scene = {
+        "format": "mapkit-gamedata", "version": 1, "name": area.name,
+        "width": W, "depth": H, "cell_m": 1.0, "texture_px_per_m": TEX_PX_PER_M,
+        "axes": "x = east, z = south (metres from the north-west corner); height.bin is metres above base_m",
+        "base_m": round(base_m, 2), "offset_in_world": [c0, r0],
+        "materials": names, "buildings": buildings, "trees": trees,
+        "drive_path": path, "roads": roads, "signs": signs,
+        "files": {"height": "height.bin (float32)", "surface": "surface.bin (uint8 material)",
+                  "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post)", "ground": "ground.jpg"},
+        "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
+    }
+    (out / "solid.bin").write_bytes(np.ascontiguousarray(solid).tobytes())
+    (out / "scene.json").write_text(json.dumps(scene, separators=(",", ":")))
+    print(f"Game data: {W} x {H} m, {len(buildings)} buildings, {len(trees)} trees, {len(roads)} named roads, "
+          f"{len(signs)} signs, {len(path)} path points -> {out}")
+    return out
+
+
+def _dashes(d: ImageDraw.ImageDraw, pts, on: float, off: float, fill, width: int):
+    carry, drawing = 0.0, True
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        t = 0.0
+        while t < seg:
+            step = min((on if drawing else off) - carry, seg - t)
+            if drawing:
+                a, b = t / seg, (t + step) / seg
+                d.line((x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b), fill=fill, width=width)
+            t += step
+            carry += step
+            if carry >= (on if drawing else off) - 1e-6:
+                carry, drawing = 0.0, not drawing
+
+
+def _named_roads(all_roads: list[dict], c0: int, r0: int, W: int, H: int) -> list[dict]:
+    out = []
+    for r in all_roads:
+        pts = [(x - c0, y - r0) for x, y in r["points"]]
+        if not r.get("name") or not any(0 <= x < W and 0 <= y < H for x, y in pts):
+            continue
+        out.append({"name": r["name"], "type": r["type"], "width": r.get("width_m", 6),
+                    "points": [[round(x, 2), round(y, 2)] for x, y in pts]})
+    return out
+
+
+def _heading(dx: float, dz: float) -> float:
+    return round(math.atan2(dx, -dz), 4)
+
+
+def _junction_signs(roads: list[dict], surf, solid, M) -> list[dict]:
+    """A name post on a free corner of each junction of differently named roads."""
+    H, W = surf.shape
+    at = {}
+    for r in roads:
+        pts = r["points"]
+        for i, (x, z) in enumerate(pts):
+            nb = pts[i + 1] if i + 1 < len(pts) else pts[i - 1]
+            at.setdefault((round(x), round(z)), {})[r["name"]] = (r, nb)
+    junctions = []
+    for (x, z), by_name in at.items():
+        if len(by_name) < 2 or not (0 <= x < W and 0 <= z < H):
+            continue
+        if any(math.hypot(x - jx, z - jz) < 15 and set(by_name) == set(jn) for jx, jz, jn in junctions):
+            continue
+        junctions.append((x, z, by_name))
+    signs = []
+    for x, z, by_name in junctions:
+        names = sorted(by_name, key=lambda n: -by_name[n][0]["width"])[:2]
+        reach = max(by_name[n][0]["width"] for n in names) / 2 + 2.5
+        blades = []
+        for n in names:
+            nx, nz = by_name[n][1]
+            blades.append({"name": n, "heading": _heading(nx - x, nz - z)})
+        best = None
+        for k in range(8):
+            a = math.pi / 8 + k * math.pi / 4
+            for d in (reach, reach + 1.5, reach + 3):
+                px, pz = x + math.sin(a) * d, z - math.cos(a) * d
+                ix, iz = int(px), int(pz)
+                if 0 <= ix < W and 0 <= iz < H and solid[iz, ix] == 0 and surf[iz, ix] != M["asphalt"]:
+                    if best is None or d < best[0]:
+                        best = (d, px, pz)
+                    break
+        if best:
+            signs.append({"kind": "street_name", "x": round(best[1], 2), "z": round(best[2], 2), "blades": blades})
+    return signs
+
+
+def _landmark_signs(roads: list[dict], height, surf, M, c0: int, r0: int) -> list[dict]:
+    path = ROOT / "landmarks.toml"
+    if not path.exists():
+        return []
+    H, W = surf.shape
+    asphalt = np.argwhere(surf == M["asphalt"])
+    out = []
+    for sg in tomllib.loads(path.read_text()).get("sign", []):
+        if sg["kind"] == "no_right_turn":
+            ways = [r for r in roads if r["name"] == sg["street"]]
+            ends = [(r["points"][-1], r["points"][-2], r["width"]) for r in ways] + \
+                   [(r["points"][0], r["points"][1], r["width"]) for r in ways]
+            ends = [e for e in ends if 0 <= e[0][0] < W and 0 <= e[0][1] < H]
+            if not ends:
+                continue
+            (qx, qz), (px, pz), width = min(ends, key=lambda e: height[int(e[0][1]), int(e[0][0])])
+            n = math.hypot(qx - px, qz - pz) or 1
+            dx, dz = (qx - px) / n, (qz - pz) / n
+            side = width / 2 + 1.2
+            out.append({"kind": "no_right_turn", "x": round(qx - dx * 4 + dz * side, 2),
+                        "z": round(qz - dz * 4 - dx * side, 2), "facing": _heading(-dx, -dz)})
+        else:
+            x, z = sg["x"] - c0, sg["y"] - r0
+            if not (0 <= x < W and 0 <= z < H):
+                continue
+            d = ((asphalt[:, 1] + 0.5 - x) ** 2 + (asphalt[:, 0] + 0.5 - z) ** 2)
+            rz, rx = asphalt[int(np.argmin(d))]
+            facing = math.radians(sg["facing_deg"]) if "facing_deg" in sg else _heading(rx + 0.5 - x, rz + 0.5 - z)
+            item = {"kind": sg["kind"], "name": sg.get("name"), "x": round(x, 2), "z": round(z, 2), "facing": facing}
+            if "target_x" in sg:
+                # Arrow angle as the reader sees it: 0 = straight ahead, positive = to the right.
+                to = math.atan2(sg["target_x"] - c0 - x, -(sg["target_y"] - r0 - z))
+                item["arrow"] = round((to - facing - math.pi + math.pi) % (2 * math.pi) - math.pi, 3)
+            out.append(item)
+    return out

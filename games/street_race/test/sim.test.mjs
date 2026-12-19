@@ -1,0 +1,125 @@
+// Headless checks of the race rules on the real map data: node test/sim.test.mjs
+import { readFileSync } from 'node:fs';
+import { CFG } from '../src/config.js';
+import { Ground, Race, fwd } from '../src/sim.js';
+
+const dir = new URL('../../../data/gamedata/manly_vale/', import.meta.url);
+const scene = JSON.parse(readFileSync(new URL('scene.json', dir)));
+const bin = (name, T) => { const b = readFileSync(new URL(name, dir)); return new T(b.buffer, b.byteOffset, b.byteLength / T.BYTES_PER_ELEMENT); };
+const ground = new Ground(scene, bin('height.bin', Float32Array), bin('surface.bin', Uint8Array), bin('solid.bin', Uint8Array));
+
+let failed = false;
+const check = (label, ok, extra = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${extra ? '  ' + extra : ''}`);
+  failed ||= !ok;
+};
+const run = (race, inputs, seconds) => {
+  const dt = 1 / CFG.physicsHz, events = [];
+  for (let t = 0; t < seconds; t += dt) {
+    race.step(typeof inputs === 'function' ? inputs(race) : inputs, dt);
+    events.push(...race.events);
+  }
+  return events;
+};
+const fresh = () => { const r = new Race(scene, ground); r.clock = 0; r.state = 'racing'; return r; };
+
+{
+  const race = new Race(scene, ground);
+  const n = race.course.checkpoints.length;
+  check('course has checkpoints along the drive', n >= 15, `${n} checkpoints over ${Math.round(race.course.length)} m`);
+  check('start grid is clear of buildings', race.cars.every(c => !race.footprintHits(c.x, c.z, c.heading).length));
+  const before = race.cars.map(c => [c.x, c.z]);
+  run(race, [{ throttle: 1 }, { throttle: 1 }], 2);
+  check('cars hold still during the countdown', race.cars.every((c, i) => c.x === before[i][0] && c.z === before[i][1]));
+  run(race, [{ throttle: 1 }, { throttle: 1 }], 1.5);
+  check('race starts after the countdown', race.state === 'racing');
+}
+
+{
+  const race = fresh();
+  run(race, [{ throttle: 1 }, {}], 3);
+  const car = race.cars[0];
+  check('full throttle reaches a good speed', car.speed > 12, `${car.speed.toFixed(1)} m/s`);
+  const h0 = car.heading;
+  run(race, [{ throttle: 0.5, steer: 1 }, {}], 0.6);
+  check('steering turns the car', Math.abs(car.heading - h0) > 0.3);
+}
+
+{
+  // Aim at the nearest building cell and drive into it.
+  const race = fresh(), car = race.cars[0];
+  let target = null;
+  for (let r = 6; r < 120 && !target; r++) {
+    for (let a = 0; a < 64 && !target; a++) {
+      const x = car.x + r * Math.cos(a / 64 * 2 * Math.PI), z = car.z + r * Math.sin(a / 64 * 2 * Math.PI);
+      if (ground.inside(x, z) && ground.solid[Math.floor(z) * ground.W + Math.floor(x)] === 1) target = [x, z];
+    }
+  }
+  const h = Math.atan2(target[0] - car.x, -(target[1] - car.z));
+  const [fx, fz] = fwd(h);
+  car.place(target[0] - fx * 9, target[1] - fz * 9, h);
+  car.vx = fx * 20; car.vz = fz * 20;
+  race.cars[1].place(car.x + 40, car.z, 0);
+  const events = run(race, [{ throttle: 1 }, {}], 1.5);
+  check('hitting a building damages the car', car.health < 100, `health ${car.health.toFixed(0)}`);
+  check('the car stays out of the building', !race.footprintHits(car.x, car.z, car.heading).length || car.wrecked > 0);
+  check('a crash event is reported', events.some(e => e.type === 'crash'));
+}
+
+{
+  // Player 1 noses into player 2's side.
+  const race = fresh(), [a, b] = race.cars, s = race.course.start;
+  a.place(s.x, s.z, s.heading);
+  const [fx, fz] = fwd(s.heading);
+  b.place(s.x + fx * 7, s.z + fz * 7, s.heading + Math.PI / 2);
+  a.vx = fx * 15; a.vz = fz * 15;
+  const events = run(race, [{}, {}], 1);
+  check('cars bump instead of passing through', events.some(e => e.type === 'bump'));
+  check('both cars take damage', a.health < 100 && b.health < 100, `rammer ${a.health.toFixed(0)}, side-on ${b.health.toFixed(0)}`);
+  check('the rammer takes less damage', a.health > b.health);
+}
+
+{
+  const race = fresh(), car = race.cars[0];
+  car.next = 3;
+  car.health = 1;
+  race.damage(car, 5, 'test');
+  check('zero health wrecks the car', car.wrecked > 0);
+  run(race, [{}, {}], CFG.wreckTime + 0.2);
+  const cp = race.course.checkpoints[2];
+  check('a wreck respawns repaired at the last checkpoint', car.health === 100 && Math.hypot(car.x - cp.x, car.z - cp.z) < 4);
+}
+
+{
+  const race = fresh(), car = race.cars[0], cps = race.course.checkpoints;
+  car.place(cps[3].x, cps[3].z, 0);
+  race.step([{}, {}], 1 / CFG.physicsHz);
+  check('checkpoints only count in order', car.next === 0);
+  for (const cp of cps) {
+    car.place(cp.x, cp.z, car.heading);
+    race.step([{}, {}], 1 / CFG.physicsHz);
+  }
+  check('passing every checkpoint finishes the race', car.finishTime !== null && race.winner === 0);
+  run(race, [{}, {}], CFG.afterFinish + 0.5);
+  check('the race ends after the grace period', race.state === 'over');
+}
+
+{
+  // Autopilot that follows the recorded drive: the course must be drivable end to end.
+  const race = fresh(), path = race.course.path;
+  let k = 0;
+  const pilot = r => {
+    const car = r.cars[0];
+    while (k < path.length - 1 && Math.hypot(path[k][0] - car.x, path[k][1] - car.z) < 12) k++;
+    const [tx, tz] = path[k];
+    const want = Math.atan2(tx - car.x, -(tz - car.z));
+    const err = Math.atan2(Math.sin(want - car.heading), Math.cos(want - car.heading));
+    return [{ throttle: car.speed > 14 ? 0.3 : 1, steer: Math.max(-1, Math.min(1, err * 2.5)), reset: false }, {}];
+  };
+  run(race, pilot, 400);
+  const car = race.cars[0];
+  check('an autopilot on the drive route finishes', car.finishTime !== null,
+    car.finishTime !== null ? `${car.finishTime.toFixed(0)} s, health ${car.health.toFixed(0)}` : `stuck at checkpoint ${car.next}`);
+}
+
+process.exit(failed ? 1 : 0);

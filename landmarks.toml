@@ -1,0 +1,3 @@
+# Hand-placed real-world features the map sources lack. x, y are world grid metres (x east, y south).
+# facing_deg: compass heading the sign face points to (default: toward the nearest road).
+
