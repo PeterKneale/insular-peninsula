@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CARS, CFG } from './config.js';
 import { Controls } from './input.js';
-import { CarModel, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks, drawHome } from './scene3d.js';
+import { CarModel, KerbBins, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks, drawHome } from './scene3d.js';
 import { Ground, Race, fwd } from './sim.js';
 import { Sound } from './sound.js';
 
@@ -73,6 +73,7 @@ await buildVisuals('');
 const models = PLAYER_COLOURS.map((c, i) => new CarModel(scene3, c, 'sedan', { number: i + 1 }));
 const particles = new Particles(scene3);
 const skids = new SkidMarks(scene3);
+const kerbBins = new KerbBins(scene3);
 const npcModels = new Map();
 const carById = id => (id < 100 ? race.cars[id] : race.npcs.find(n => n.id === id));
 const nearestSeat = (x, z) => {
@@ -414,6 +415,7 @@ function restart() {
   if (selecting) lineup = joined.flatMap((j, seat) => (j ? [seat] : []));
   race.reset(lineup.map(seat => CARS[picks[seat]].id));
   skids.clear();
+  kerbBins.reset();
   treeView?.reset();
   fences?.reset();
   fallDirs.clear();
@@ -510,6 +512,11 @@ function handleEvents(events) {
       for (let k = 0; k < 14; k++) particles.emit(x, y + 0.4 + Math.random(), z, k % 3 ? 'splinter' : 'dust');
       sound.crash(seat, Math.min(10, 3 + e.impact * 0.4));
       if (e.car < 100) rumble(e.car, Math.min(0.6, e.impact / 20), 140);
+    } else if (e.type === 'binlift') {
+      const seat = nearestSeat(e.x, e.z), me = race.cars[seat];
+      sound.binLift(seat, Math.hypot(me.x - e.x, me.z - e.z));
+    } else if (e.type === 'bin') {
+      kerbBins.add(e.x, ground.heightAt(e.x, e.z), e.z, e.heading, e.colour);
     } else if (e.type === 'honk') {
       const n = carById(e.car), seat = nearestSeat(n.x, n.z), me = race.cars[seat];
       sound.honk(seat, e.kind, e.seconds, Math.hypot(me.x - n.x, me.z - n.z));

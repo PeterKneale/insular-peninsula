@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CFG } from './config.js';
 import { fwd, right } from './sim.js';
+import { TRAFFIC } from './traffic.js';
 
 export const PLAYER_COLOURS = [0x2f7bff, 0xff3b30, 0x2fd36b, 0xffc21a];
 export const PLAYER_LAYERS = [1, 2, 3, 4];
@@ -538,10 +539,34 @@ const CAR_SHAPES = {
     [0.2, 0.2, 0.2, -1.15, 2.6, 4.35, 'flashR'], [0.2, 0.2, 0.2, 1.15, 2.6, 4.35, 'flashB'],
     [2.45, 0.32, 0.14, 0, 0.6, -4.58, 'chrome'], [0.12, 0.5, 0.14, -1.45, 2.2, -4.4, 'dark'], [0.12, 0.5, 0.14, 1.45, 2.2, -4.4, 'dark'],
     [2.56, 0.9, 1.3, 0, 0.72, -3.1, 'dark'], [2.56, 0.9, 2.4, 0, 0.72, 3.05, 'dark']],
+  // Side-loading bin truck: white cab, green hopper with a yellow band, amber beacons, arm on the kerb side.
+  bintruck: [[2.4, 0.35, 9.5, 0, 0.62, 0, 'dark'], [2.5, 2.5, 2.3, 0, 1.65, -3.6, 'body'], [2.3, 1.0, 0.06, 0, 2.25, -4.76, 'glass'],
+    [2.54, 0.85, 1.3, 0, 2.25, -3.75, 'glass'], [1.7, 0.7, 0.06, 0, 1.0, -4.76, 'dark'], [2.45, 0.3, 0.14, 0, 0.6, -4.82, 'dark'],
+    [0.12, 0.45, 0.14, -1.45, 2.2, -4.55, 'dark'], [0.12, 0.45, 0.14, 1.45, 2.2, -4.55, 'dark'],
+    [0.28, 0.2, 0.28, -0.7, 2.98, -3.9, 'flashA'], [0.28, 0.2, 0.28, 0.7, 2.98, -3.9, 'flashA'],
+    [2.5, 2.9, 6.6, 0, 1.95, 1.4, 'binGreen'], [2.54, 0.22, 6.62, 0, 1.15, 1.4, 'binYellow'], [2.56, 0.1, 6.66, 0, 3.42, 1.4, 'binYellow'],
+    [1.9, 0.06, 1.3, 0, 3.45, -1.15, 'dark'], [2.4, 0.5, 0.1, 0, 0.9, 4.74, 'binYellow'], [0.5, 0.45, 1.0, -1.1, 0.95, -1.3, 'dark']],
 };
 
 // Axle positions along the body for long vehicles (default: one near each end).
-const AXLES = { bus: [-3.2, 2.3], bline: [-3.9, 3.4], firetruck: [-3.1, 2.55, 3.55] };
+const AXLES = { bus: [-3.2, 2.3], bline: [-3.9, 3.4], firetruck: [-3.1, 2.55, 3.55], bintruck: [-3.4, 2.6, 3.7] };
+const BIG = new Set(['bus', 'bline', 'firetruck', 'bintruck']);
+const BIN_LIDS = [0xc8202a, 0xf2c014, 0x7cb342];
+const BIN_BODY = 0x1f4d2b;
+const smooth = t => t * t * (3 - 2 * t);
+// The arm's grip point (truck-local x, y) and the bin's tilt through an emptying, by phase 0..1.
+const ARM_KEYS = [[0, -1.45, 0.9, 0], [0.15, -2.61, 0.55, 0], [0.3, -1.9, 2.3, 0.5], [0.45, -1.0, 3.9, 2.3], [0.55, -1.0, 3.9, 2.3],
+  [0.7, -1.9, 2.3, 0.5], [0.85, -2.61, 0.55, 0], [1, -1.45, 0.9, 0]];
+
+function wheelieBin() {
+  const g = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.0, 0.72), new THREE.MeshLambertMaterial({ color: BIN_BODY }));
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.76), new THREE.MeshLambertMaterial({ color: BIN_LIDS[0] }));
+  body.position.set(-0.29, -0.05, 0);
+  lid.position.set(-0.29, 0.48, 0);
+  g.add(body, lid);
+  g.userData.lid = lid;
+  return g;
+}
 
 function patternTex(w, h, draw) {
   const c = document.createElement('canvas');
@@ -678,6 +703,10 @@ export class CarModel {
       m.chevron ??= new THREE.MeshLambertMaterial({ map: chevronTex() });
       m.locker ??= new THREE.MeshLambertMaterial({ map: lockerTex() });
     }
+    if (type === 'bintruck') {
+      m.binGreen ??= new THREE.MeshLambertMaterial({ color: 0x2f7d3a });
+      m.binYellow ??= new THREE.MeshLambertMaterial({ color: 0xf2c014 });
+    }
     if (type === 'police') {
       m.blue ??= new THREE.MeshLambertMaterial({ color: 0x1f3f9a });
       m.policeSign ??= new THREE.MeshLambertMaterial({ map: policeTex() });
@@ -694,7 +723,7 @@ export class CarModel {
     const shape = CAR_SHAPES[type] || CAR_SHAPES.sedan;
     for (const [w, h, l, x, y, z, part] of shape) add(new THREE.BoxGeometry(w, h, l), m[part], x, y, z);
     const [bw, bh, bl, , by] = shape[0];
-    const big = type === 'bus' || type === 'bline' || type === 'firetruck';
+    const big = BIG.has(type);
     const half = bl / 2, lightY = type === 'van' ? 0.75 : big ? 0.95 : by + bh * 0.15;
     add(new THREE.BoxGeometry(bw + 0.04, 0.12, 0.5), m.dark, 0, 0.45, -half + 0.2);
     for (const s of [-1, 1]) {
@@ -717,6 +746,14 @@ export class CarModel {
         const door = add(disc, this.numberMat, sd * (bw / 2 + 0.012), type === 'van' ? 0.9 : by, type === 'van' ? 0.4 : 0);
         door.rotation.y = sd * Math.PI / 2;
       }
+    }
+    this.arm = null;
+    if (type === 'bintruck') {
+      const boom = add(new THREE.BoxGeometry(1, 0.16, 0.2), m.dark, 0, 0, -1.3), grip = add(new THREE.BoxGeometry(0.12, 0.5, 0.5), m.binYellow, 0, 0, -1.3);
+      const bin = wheelieBin();
+      bin.position.z = -1.3;
+      g.add(bin);
+      this.arm = { boom, grip, bin };
     }
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(bw + 0.5, bl + 0.6).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
@@ -742,6 +779,59 @@ export class CarModel {
     m.flashA.color.setHex(car.dwell > 0 && on ? 0xffb020 : 0x553300);
     const wear = car.wrecked > 0 ? 1 : 1 - car.health / 100;
     this.body.color.copy(this.colour).lerp(new THREE.Color(0x2a2522), wear * 0.75);
+    if (this.arm) this.swing(car);
+  }
+
+  // Side-loader arm: reach out, lift the bin over the hopper, shake it empty and set it back down.
+  swing(car) {
+    const { boom, grip, bin } = this.arm, busy = car.binTime > 0;
+    const p = busy ? 1 - car.binTime / TRAFFIC.binDwell : 0;
+    let k = 0;
+    while (k < ARM_KEYS.length - 2 && p > ARM_KEYS[k + 1][0]) k++;
+    const [p0, x0, y0, t0] = ARM_KEYS[k], [p1, x1, y1, t1] = ARM_KEYS[k + 1], u = smooth(Math.min(1, Math.max(0, (p - p0) / (p1 - p0))));
+    const reach = Math.max(1.6, car.binReach ?? 2.61) / 2.61;
+    const ax = x0 + (x1 - x0) * u, x = ax * (1 + (reach - 1) * Math.min(1, Math.max(0, (-ax - 1) / 1.61))), y = y0 + (y1 - y0) * u;
+    const shake = p > 0.45 && p < 0.55 ? Math.sin(p * 400) * 0.15 : 0;
+    const sx = -1.15, sy = 1.0, len = Math.hypot(x - sx, y - sy);
+    boom.position.set((x + sx) / 2, (y + sy) / 2, -1.3);
+    boom.scale.x = Math.max(0.2, len);
+    boom.rotation.z = Math.atan2(y - sy, x - sx);
+    grip.position.set(x, y, -1.3);
+    bin.visible = busy;
+    bin.position.set(x, y, -1.3);
+    bin.rotation.z = -(t0 + (t1 - t0) * u + shake);
+    if (busy) bin.userData.lid.material.color.setHex(BIN_LIDS[car.binColour || 0]);
+  }
+}
+
+// Wheelie bins the bin truck has emptied and left at the kerb.
+export class KerbBins {
+  constructor(scene3, max = 120) {
+    this.max = max;
+    this.body = new THREE.InstancedMesh(new THREE.BoxGeometry(0.58, 1.0, 0.72), new THREE.MeshLambertMaterial({ color: BIN_BODY }), max);
+    this.lid = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.06, 0.76), new THREE.MeshLambertMaterial({ color: 0xffffff }), max);
+    for (const m of [this.body, this.lid]) {
+      m.count = 0;
+      m.castShadow = true;
+      scene3.add(m);
+    }
+    this.next = 0;
+  }
+
+  add(x, y, z, heading, colour) {
+    const i = this.next++ % this.max, m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading);
+    this.body.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.5, z), q, new THREE.Vector3(1, 1, 1)));
+    this.lid.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 1.03, z), q, new THREE.Vector3(1, 1, 1)));
+    this.lid.setColorAt(i, new THREE.Color(BIN_LIDS[colour || 0]));
+    for (const im of [this.body, this.lid]) {
+      im.count = Math.min(this.next, this.max);
+      im.instanceMatrix.needsUpdate = true;
+    }
+    this.lid.instanceColor.needsUpdate = true;
+  }
+
+  reset() {
+    this.next = this.body.count = this.lid.count = 0;
   }
 }
 

@@ -215,6 +215,28 @@ export class Sound {
     v.oscs.forEach(o => o.stop(end + fall + 0.02));
   }
 
+  // Bin truck arm: a hydraulic whine up and back, with rubbish tumbling into the hopper in between.
+  binLift(i, distance) {
+    const level = Math.max(0, 1 - distance / 120);
+    if (level < 0.02) return;
+    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(70, t);
+    o.frequency.linearRampToValueAtTime(125, t + 2.6);
+    o.frequency.setValueAtTime(125, t + 3.4);
+    o.frequency.linearRampToValueAtTime(75, t + 5.6);
+    f.type = 'lowpass';
+    f.frequency.value = 700;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.06 * level, t + 0.3);
+    g.gain.setValueAtTime(0.06 * level, t + 5.4);
+    g.gain.linearRampToValueAtTime(0, t + 5.9);
+    o.connect(f).connect(g).connect(this.pans[i]);
+    o.start(t);
+    o.stop(t + 6);
+    setTimeout(() => this.noise(i, 0.9, 0.35 * level, 1200), 2900);
+  }
+
   // A player's horn sounds for as long as the button is held.
   hornHold(i, on, kind) {
     this.horns ||= [];

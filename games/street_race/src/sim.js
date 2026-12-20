@@ -252,7 +252,7 @@ export class Race {
     if (this.fences) this.restoreFences();
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const special = ['bus', 'firetruck', ...(this.police ? ['police', 'police'] : [])];
+    const special = ['bus', 'firetruck', 'bintruck', ...(this.police ? ['police', 'police'] : [])];
     const types = [...special, ...Array.from({ length: this.trafficCount }, (_, i) => TRAFFIC.types[i % TRAFFIC.types.length])];
     this.npcs = spawnTraffic(this.graph, this.trafficCount ? types.length : 0, this.keepClear(), this.rnd, types);
     if (this.trafficCount) {
@@ -291,6 +291,11 @@ export class Race {
         continue;
       }
       const hit = driveNpc(n, this.graph, all.filter(o => o !== n), dt, this.rnd, blocked);
+      if (n.binStart || n.binDone) {
+        const [rx, rz] = right(n.heading), [fx, fz] = fwd(n.heading);
+        this.events.push({ type: n.binStart ? 'binlift' : 'bin', car: n.id, x: n.x - rx * n.binReach + fx * 1.3, z: n.z - rz * n.binReach + fz * 1.3, heading: n.heading, colour: n.binColour });
+        n.binStart = n.binDone = false;
+      }
       if (n.honk) {
         this.events.push({ type: 'honk', car: n.id, kind: n.spec.id, seconds: n.honk });
         n.honk = 0;

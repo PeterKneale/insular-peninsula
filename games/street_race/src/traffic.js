@@ -40,6 +40,7 @@ export const TRAFFIC = {
   turnRate: 1.4, // rad/s at walking pace, less at speed
   gap: 7, // metres kept to the car ahead
   honkAfter: 1.2, // seconds held up by a player before tooting
+  binDwell: 6, // seconds the bin truck stops to empty a bin
   lookAhead: 28,
   knockTime: 1.6,
   roam: 450, // metres from the race route before traffic heads back toward it
@@ -325,8 +326,18 @@ function heapPop(h) {
   return top;
 }
 
-const SPECIAL_COLOURS = { bus: 0xf4f6f8, firetruck: 0xc8102e, police: 0xf4f6f8, bline: 0xf7c21b };
-const KERB_LANE = new Set(['bus', 'bline']);
+const SPECIAL_COLOURS = { bus: 0xf4f6f8, firetruck: 0xc8102e, police: 0xf4f6f8, bline: 0xf7c21b, bintruck: 0xf2f2f0 };
+// Distance left to the first footpath cell a bin can stand on, or 0 if the kerb is out of the arm's reach.
+function kerbReach(ground, npc) {
+  const rx = Math.cos(npc.heading), rz = Math.sin(npc.heading);
+  for (let d = 1.5; d <= 4.5; d += 0.25) {
+    const x = npc.x - rx * d, z = npc.z - rz * d;
+    if (!ground.isRoad(x, z)) return ground.blocked(x, z) ? 0 : ground.blocked(x - rx * 0.5, z - rz * 0.5) ? d : d + 0.5;
+  }
+  return 0;
+}
+const KERB_LANE = new Set(['bus', 'bline', 'bintruck']);
+const BIN_ROADS = new Set(['residential', 'living_street', 'unclassified']);
 
 // With `beat`, cars start on that street and mostly stay on it.
 export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types, beat = null, firstId = 100) {
@@ -342,10 +353,22 @@ export function spawnTraffic(graph, count, avoid, rnd, types = TRAFFIC.types, be
   });
   const npcs = [];
   for (let tries = 0; npcs.length < count && tries < 400 && edges.length; tries++) {
-    const e0 = edges[Math.floor(rnd() * edges.length)];
-    const e = rnd() < 0.5 || graph.roads[e0.ri].oneway ? e0 : { ri: e0.ri, i: e0.i + 1, dir: -1 };
+    const e0 = edges[Math.floor(rnd() * edges.length)], back = { ri: e0.ri, i: e0.i + 1, dir: -1 };
+    const type = types[npcs.length % types.length], stops = graph.lineStops?.[type];
+    let e = rnd() < 0.5 || graph.roads[e0.ri].oneway ? e0 : back;
+    if (stops?.length) {
+      // Route buses start a little before one of their stops, heading towards it.
+      e = [e0, ...(graph.roads[e0.ri].oneway ? [] : [back])].find(c => {
+        const pts = graph.roads[c.ri].points, [ax, az] = pts[c.i], [bx, bz] = pts[c.i + c.dir], L = Math.hypot(bx - ax, bz - az);
+        return stops.some(([sx, sz]) => {
+          const ahead = ((sx - ax) * (bx - ax) + (sz - az) * (bz - az)) / L, side = Math.abs((sx - ax) * (bz - az) - (sz - az) * (bx - ax)) / L;
+          return ahead > 40 && ahead < 300 && side < 12;
+        });
+      });
+      if (!e) continue;
+    }
     const r = graph.roads[e.ri], [x0, z0] = r.points[e.i], [x1, z1] = r.points[e.i + e.dir];
-    const type = types[npcs.length % types.length], lane = KERB_LANE.has(type) ? 0 : Math.floor(rnd() * 3);
+    const lane = KERB_LANE.has(type) ? 0 : Math.floor(rnd() * 3);
     const t = 0.3 + rnd() * 0.4, h = Math.atan2(x1 - x0, -(z1 - z0)), off = graph.offset(e, lane);
     const len = Math.hypot(x1 - x0, z1 - z0);
     const x = x0 + (x1 - x0) * t + (z1 - z0) / len * off, z = z0 + (z1 - z0) * t - (x1 - x0) / len * off;
@@ -426,6 +449,29 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
   if (npc.hold > 0) {
     npc.hold -= dt;
     want = 0;
+  }
+  // Bin trucks stop along residential streets while the arm empties a bin.
+  if (npc.spec.id === 'bintruck') {
+    if (npc.binTime > 0) {
+      npc.binTime -= dt;
+      npc.dwell = npc.binTime;
+      want = 0;
+      if (npc.binTime <= 0) npc.binDone = true;
+    } else if (BIN_ROADS.has(graph.roads[npc.edge.ri].type) && offLane < 1) {
+      npc.toBin = (npc.toBin ?? 15 + rnd() * 30) - npc.speed * dt;
+      if (npc.toBin <= 0) {
+        want = 0;
+        const reach = npc.speed < 0.3 && kerbReach(graph.ground, npc);
+        if (npc.speed < 0.3 && !reach) npc.toBin = 10;
+        else if (reach) {
+          npc.binReach = reach;
+          npc.binTime = TRAFFIC.binDwell;
+          npc.binColour = Math.floor(rnd() * 3);
+          npc.binStart = true;
+          npc.toBin = 25 + rnd() * 45;
+        }
+      }
+    }
   }
   // Buses pull up at stops they reach along their lane; route buses only at their own line's stops.
   const stops = npc.spec.id === 'bus' ? graph.stops : graph.lineStops?.[npc.spec.id];

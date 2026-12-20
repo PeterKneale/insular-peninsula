@@ -187,6 +187,26 @@ const aimAt = (car, t, back) => {
 }
 
 {
+  // The bin truck stops on a residential street and empties a bin.
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.clock = 0; race.state = 'racing';
+  for (const c of race.cars) c.frozen = 999;
+  const truck = () => race.npcs.find(n => n.spec.id === 'bintruck');
+  let lift = null, done = null;
+  for (let t = 0; t < 180 && !done; t += 1 / CFG.physicsHz) {
+    race.step([{}, {}], 1 / CFG.physicsHz);
+    for (const e of race.events) {
+      if (e.type === 'binlift' && !lift) lift = { e, road: race.graph.roads[truck().edge.ri].type };
+      if (e.type === 'bin' && lift) done = e;
+    }
+  }
+  check('a bin truck drives in the traffic', !!truck());
+  check('the bin truck stops on a residential street to empty a bin', !!done && ['residential', 'living_street', 'unclassified'].includes(lift.road),
+    lift ? `on a ${lift.road} road` : 'never stopped');
+  check('it puts the bin back at the kerb', !!done && !ground.blocked(done.x, done.z) && !ground.isRoad(done.x, done.z));
+}
+
+{
   // Park in front of traffic and wait: it toots once.
   const race = new Race(scene, ground, { traffic: 8 });
   race.clock = 0; race.state = 'racing';
