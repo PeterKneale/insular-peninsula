@@ -4,7 +4,7 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
+- [ ] Waiting on a licence answer: roof colours from NSW aerial imagery. The NSW_Imagery service states no licence and mixes in third-party imagery (AAM, Jacobs Ausimage), so it needs written OK from NSW Spatial Services first; the LiDAR files have no colour (RGB is all zero)
 
 ## Later (from docs/building-realism-plan.md)
 - [ ] Windows, doors and garages on street-facing walls
