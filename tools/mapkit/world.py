@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import osm, overture, terrain
+from . import lidar, osm, overture, terrain
 from .config import DATA, Area
 
 # Material ids are part of the world format (docs/world-format.md); append, never renumber.
@@ -391,6 +391,23 @@ def build(area: Area) -> Path:
         })
         added += 1
     print(f"Buildings: {osm_count} from OpenStreetMap, {added} added from Overture, {on_roads} skipped on roads")
+    pts = lidar.point_grids(area)
+    if pts is not None:
+        mapped = np.array(ids_img, dtype=np.int32)
+        print(f"LiDAR heights for {lidar.building_heights(buildings, mapped, elev, pts)} of {len(buildings)} buildings")
+        clear = Image.new("1", (size, size), 0)
+        for r in roads_out:
+            ImageDraw.Draw(clear).line([tuple(p) for p in r["points"]], fill=1, width=max(2, round(r["width_m"] + 2)))
+        found = lidar.infer_buildings(mapped, (np.array(surface) == M["asphalt"]) | np.array(clear, bool), elev, pts, buildings)
+        for lb in found:
+            bid = len(buildings) + 1
+            ring = [tuple(p) for p in lb["footprint"][0]]
+            ImageDraw.Draw(ids_img).polygon(ring, fill=bid)
+            draw.polygon(ring, fill=M["building_floor"])
+            buildings.append({"id": bid, "source": "lidar", "type": "yes", "name": None, "levels": None,
+                              "roof_shape": None, "roof_colour": None, "wall_colour": None, "material": None,
+                              "height_source": "lidar", **lb})
+        print(f"Buildings: {len(found)} added from LiDAR roofs")
     _apply_facades(buildings)
     ids = np.array(ids_img, dtype=np.int32)
     has = ids > 0

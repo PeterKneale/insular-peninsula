@@ -4,10 +4,12 @@ version = "0.1.0"
 description = "Turn Map Maker drive sessions and OpenStreetMap data into a voxel game world"
 requires-python = ">=3.11"
 dependencies = [
+    "laspy[lazrs]>=2.7.0",
     "numpy>=2.0",
     "overturemaps>=2.2.0",
     "pillow>=11.0",
     "requests>=2.32",
+    "scikit-image>=0.26.0",
     "shapely>=2.2.0",
 ]
 

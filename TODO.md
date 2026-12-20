@@ -4,17 +4,17 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] LiDAR building and tree heights from the NSW point clouds (LAZ, downloaded to data/elevation/; needs a LAZ reader)
+- [ ] LiDAR tree heights and positions from the point cloud vegetation
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
-- [ ] LiDAR building heights and roof forms
 - [ ] Windows, doors and garages on street-facing walls
 - [ ] Brick and weatherboard wall textures
 - [ ] Fences, driveways and letterboxes
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] LiDAR buildings: real roof and eave heights for 7255 mapped buildings, and 4520 buildings no map had, traced from roof points
 - [x] LiDAR ground: NSW 1 m DEM (2020 survey, 2013 to fill) with straight bridge decks and humps under overpasses
 - [x] Track selection: four tracks (Race to School and Back, Manly Dam Adventure, Mermaid Pool Run, Condamine Cruise), changed with LB/RB or [ ] / T on a suburb map with markers for home, the school, Manly Dam and the Mermaid Pool
 - [x] A public build for GitHub Pages (`mapkit gamedata --public`, `mapkit site`): no home, drive, school or photo colours, and trimmed map edges; private settings live in area.local.toml and landmarks.local.toml

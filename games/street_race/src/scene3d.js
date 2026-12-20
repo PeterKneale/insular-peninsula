@@ -115,10 +115,16 @@ function fitRect(ring) {
 
 function roofPlan(b, ring) {
   const shape = b.roofShape;
-  if (shape === 'flat' || FLAT_TYPES.has(b.type)) return null;
+  const measured = b.eave != null;
+  if (shape === 'flat' || (!measured && FLAT_TYPES.has(b.type)) || (measured && b.roof - b.eave < 0.5)) return null;
   const area = Math.abs(THREE.ShapeUtils.area(ring));
   const r = fitRect(ring);
   if (!r || area > 900 || r.W < 3 || area / r.area < 0.8) return null;
+  if (measured) {
+    const pitch = Math.min((b.roof - b.eave) / (r.W / 2 + OVERHANG), 1);
+    const eave = Math.max(b.roof - (r.W / 2 + OVERHANG) * pitch, (b.groundHigh ?? b.base + 0.3) + 2.2);
+    return { ...r, eave, ridge: b.roof, gable: shape === 'gabled', wallTop: eave + OVERHANG * pitch };
+  }
   const rise = (r.W / 2 + OVERHANG) * PITCH;
   const eave = Math.max(b.roof - rise, (b.groundHigh ?? b.base + 0.3) + 2.6);
   return { ...r, eave, ridge: eave + rise, gable: shape === 'gabled', wallTop: eave + OVERHANG * PITCH };

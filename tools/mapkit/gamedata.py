@@ -175,12 +175,14 @@ def export(area: Area, public: bool = False) -> Path:
             continue
         ring = rings[0]
         lo, hi = _ground_range(height, ring)
-        key = b.get("osm") or str(b.get("overture"))
+        key = b.get("osm") or b.get("overture") or f"lidar{b['id']}"
+        roof = max(b["roof_m"] - base_m, hi + 2.2) if "roof_m" in b else hi + max(b["height_m"], 2.5)
         buildings.append({
             "ring": [[round(x, 2), round(y, 2)] for x, y in ring],
             "base": round(lo - 0.3, 2),
             "groundHigh": round(hi, 2),
-            "roof": round(hi + max(b["height_m"], 2.5), 2),
+            "roof": round(roof, 2),
+            **({"eave": round(min(roof, max(b["eave_m"] - base_m, hi + 2.2)), 2)} if "eave_m" in b else {}),
             "wall": (b.get("wall_colour") if not (public and b.get("wall_colour_source") == "photos") else None) or _pick("w" + key, WALL_COLOURS),
             "roofColour": b.get("roof_colour") or _pick("r" + key, ROOF_COLOURS),
             "type": b.get("type"),
