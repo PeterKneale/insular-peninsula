@@ -108,8 +108,15 @@ def export(area: Area, margin_m: float = 300, min_photos: int = 20) -> Path:
     return out
 
 
+class _Fresh(http.server.SimpleHTTPRequestHandler):
+    # Without this Chrome keeps stale modules after an edit.
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+
 def serve(port: int = 8765, open_browser: bool = True, root: Path | None = None, path: str = ""):
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root or DATA / "viewer"))
+    handler = functools.partial(_Fresh, directory=str(root or DATA / "viewer"))
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     url = f"http://127.0.0.1:{port}/{path}"
     print(f"Viewer at {url} (Ctrl+C to stop)", flush=True)
