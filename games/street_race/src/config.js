@@ -95,6 +95,10 @@ export const CARS = [
   { id: 'sports', name: "Dad's Tesla", blurb: 'Fastest on the street. Fragile and twitchy, and very quiet.', top: 34, accel: 12.5, grip: 0.9, steer: 1.05, tough: 0.7, mass: 0.9, offroad: 0 },
   { id: 'ute', name: "Uncle's Ute", blurb: 'Tough, heavy and happy on the grass. Smells of fishing bait.', top: 27, accel: 9, grip: 1, steer: 0.9, tough: 1.35, mass: 1.4, offroad: 0.35 },
   { id: 'van', name: "The Plumber's Van", blurb: 'Slow, but wins every shoving match.', top: 25, accel: 8, grip: 0.85, steer: 0.82, tough: 1.7, mass: 1.8, offroad: 0.1 },
+  { id: 'brickbuggy', toy: 'brick', name: 'Brick Buggy', blurb: 'Snapped together from toy bricks. Loves the dirt, and sheds bricks when it crashes.', top: 26, accel: 11, grip: 1.05, steer: 1.1, tough: 0.9, mass: 0.9, offroad: 0.45 },
+  { id: 'bricktow', toy: 'brick', name: 'Brick Tow Truck', blurb: 'A chunky toy-brick tow truck. Heavy, tough and in no hurry.', top: 24, accel: 8.5, grip: 0.95, steer: 0.85, tough: 1.55, mass: 1.6, offroad: 0.2 },
+  { id: 'flamerod', toy: 'diecast', name: 'Flame Rod', blurb: 'A shiny toy hot rod with a chrome engine and huge back wheels. Rockets off the line.', top: 35, accel: 13.5, grip: 0.85, steer: 1, tough: 0.75, mass: 0.95, offroad: 0 },
+  { id: 'wedge', toy: 'diecast', name: 'Shark Wedge', blurb: 'A low toy racer that sticks to the road like glue.', top: 33, accel: 12, grip: 1.25, steer: 1.2, tough: 0.7, mass: 0.85, offroad: 0 },
 ];
 // Traffic-only vehicles; length and width in metres.
 export const NPC_VEHICLES = [

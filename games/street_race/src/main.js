@@ -490,6 +490,7 @@ function handleEvents(events) {
       sound.crash(seat, e.npc ? e.impact * 0.6 : e.impact);
       if (!e.npc) rumble(e.car, e.impact / 15, 180);
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
+      if (car.spec?.toy === 'brick') for (let k = 0; k < Math.min(14, e.impact); k++) particles.emit(car.x, car.y + 1, car.z, 'brick', PLAYER_COLOURS[e.car]);
     } else if (e.type === 'wanted') {
       flash(e.car, e.why === 'people' ? 'POLICE! Mind the people' : 'POLICE!', '#4da3ff');
       copSays(e.car, e.why === 'people' ? 'people' : 'crash');

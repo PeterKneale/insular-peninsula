@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CFG } from './config.js';
+import { CARS, CFG } from './config.js';
 import { fwd, right } from './sim.js';
 import { TRAFFIC } from './traffic.js';
 
@@ -487,8 +487,25 @@ function numberTexture(n) {
   return t;
 }
 
-// Body boxes per car type: [width, height, length, x, y, z, part] where part is body, glass or dark.
+// Body boxes per car type: [width, height, length, x, y, z, part, tilt] where part names a material and tilt leans the box nose down.
 const CAR_SHAPES = {
+  brickbuggy: [[2.0, 0.3, 4.0, 0, 0.52, 0, 'dark'], [1.9, 0.4, 1.3, 0, 0.87, -1.25, 'body'], [1.9, 0.4, 1.1, 0, 0.87, 1.4, 'body'],
+    [0.4, 0.4, 1.3, -0.75, 0.87, 0.2, 'body'], [0.4, 0.4, 1.3, 0.75, 0.87, 0.2, 'body'], [1.7, 0.55, 0.12, 0, 1.35, -0.6, 'glass'],
+    [0.9, 0.7, 0.3, 0, 1.02, 0.75, 'dark'], [0.12, 0.9, 0.12, -0.85, 1.5, 0.75, 'chrome'], [0.12, 0.9, 0.12, 0.85, 1.5, 0.75, 'chrome'],
+    [1.82, 0.12, 0.12, 0, 1.95, 0.75, 'chrome'], [0.55, 0.45, 0.32, 0, 1.0, 0.35, 'stripe']],
+  bricktow: [[2.0, 0.3, 4.4, 0, 0.55, 0, 'dark'], [1.9, 0.4, 1.4, 0, 0.9, -1.45, 'body'], [1.9, 1.2, 1.2, 0, 1.3, -0.15, 'body'],
+    [1.94, 0.45, 0.9, 0, 1.45, -0.15, 'glass'], [1.84, 0.46, 0.06, 0, 1.45, -0.76, 'glass'], [1.9, 0.2, 2.0, 0, 0.8, 1.2, 'dark'],
+    [0.2, 0.4, 2.0, -0.85, 1.1, 1.2, 'body'], [0.2, 0.4, 2.0, 0.85, 1.1, 1.2, 'body'], [1.3, 0.15, 0.3, 0, 1.98, -0.15, 'flashA'],
+    [0.2, 1.2, 0.2, 0, 1.5, 1.85, 'toyYellow'], [0.2, 0.2, 1.3, 0, 2.05, 1.5, 'toyYellow', -0.5], [0.06, 0.6, 0.06, 0, 1.75, 2.15, 'dark']],
+  flamerod: [[1.75, 0.42, 4.3, 0, 0.62, 0.05, 'paint'], [1.5, 0.5, 1.3, 0, 1.08, 0.75, 'paint'], [1.54, 0.36, 1.1, 0, 1.1, 0.75, 'glass'],
+    [0.85, 0.32, 1.3, 0, 0.98, -1.05, 'chrome'], [0.55, 0.3, 0.5, 0, 1.28, -1.05, 'chrome'], [0.5, 0.08, 0.35, 0, 1.47, -1.05, 'dark'],
+    [0.12, 0.12, 1.6, -0.95, 0.42, -0.4, 'chrome'], [0.12, 0.12, 1.6, 0.95, 0.42, -0.4, 'chrome'], [1.6, 0.1, 0.35, 0, 0.5, -2.2, 'chrome'],
+    [0.01, 0.4, 2.0, -0.881, 0.62, -0.9, 'flamesL'], [0.01, 0.4, 2.0, 0.881, 0.62, -0.9, 'flamesR']],
+  wedge: [[1.95, 0.3, 4.4, 0, 0.45, 0, 'paint'], [1.9, 0.22, 1.7, 0, 0.62, -1.3, 'paint', -0.22], [1.2, 0.4, 1.6, 0, 0.8, 0.3, 'glass'],
+    [0.35, 0.35, 2.2, -0.8, 0.75, 0.9, 'paint'], [0.35, 0.35, 2.2, 0.8, 0.75, 0.9, 'paint'], [2.0, 0.08, 0.5, 0, 1.35, 2.0, 'dark'],
+    [0.08, 0.5, 0.08, -0.6, 1.1, 2.0, 'dark'], [0.08, 0.5, 0.08, 0.6, 1.1, 2.0, 'dark'], [0.4, 0.02, 4.42, 0, 0.605, 0, 'stripe'],
+    [0.14, 0.4, 0.14, -0.2, 0.95, 1.4, 'chrome'], [0.14, 0.4, 0.14, 0.2, 0.95, 1.4, 'chrome'],
+    [0.01, 0.26, 2.0, -0.976, 0.45, -0.6, 'flamesL'], [0.01, 0.26, 2.0, 0.976, 0.45, -0.6, 'flamesR']],
   sedan: [[1.9, 0.55, 4.2, 0, 0.62, 0, 'body'], [1.62, 0.5, 2.0, 0, 1.12, 0.25, 'body'], [1.66, 0.38, 1.7, 0, 1.12, 0.25, 'glass'],
     [1.9, 0.06, 0.6, 0, 1.38, 0.25, 'stripe'], [1.6, 0.12, 0.06, 0, 0.62, -2.12, 'chrome']],
   hatch: [[1.8, 0.6, 3.8, 0, 0.64, 0, 'body'], [1.6, 0.58, 2.1, 0, 1.2, 0.45, 'body'], [1.64, 0.42, 1.9, 0, 1.2, 0.45, 'glass'],
@@ -552,6 +569,37 @@ const CAR_SHAPES = {
 // Axle positions along the body for long vehicles (default: one near each end).
 const AXLES = { bus: [-3.2, 2.3], bline: [-3.9, 3.4], firetruck: [-3.1, 2.55, 3.55], bintruck: [-3.4, 2.6, 3.7] };
 const BIG = new Set(['bus', 'bline', 'firetruck', 'bintruck']);
+const TOY = Object.fromEntries(CARS.filter(c => c.toy).map(c => [c.id, c.toy]));
+// Front and back wheel radius: die-cast hot rods have little front wheels and big back ones.
+const WHEEL_R = { flamerod: [0.3, 0.5], wedge: [0.32, 0.46], brickbuggy: [0.44, 0.44], bricktow: [0.44, 0.44] };
+// Which body box carries the player's number on its top.
+const NUMBER_BOX = { brickbuggy: 2, bricktow: 2, flamerod: 1, wedge: 0, van: 0 };
+
+function flamesTex(flip) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const x = c.getContext('2d'), grad = x.createLinearGradient(0, 0, 256, 0);
+  grad.addColorStop(0, '#ffe14a');
+  grad.addColorStop(0.5, '#ff8a1a');
+  grad.addColorStop(1, '#e8261a');
+  x.fillStyle = grad;
+  x.fillRect(0, 4, 40, 56);
+  for (const [len, y] of [[250, 13], [180, 24], [235, 34], [160, 44], [215, 53]]) {
+    x.beginPath();
+    x.moveTo(20, y - 10);
+    x.quadraticCurveTo(len * 0.6, y - 9, len, y);
+    x.quadraticCurveTo(len * 0.6, y + 9, 20, y + 10);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (flip) {
+    t.wrapS = THREE.RepeatWrapping;
+    t.repeat.x = -1;
+  }
+  return t;
+}
 const BIN_LIDS = [0xc8202a, 0xf2c014, 0x7cb342];
 const BIN_BODY = 0x1f4d2b;
 const smooth = t => t * t * (3 - 2 * t);
@@ -679,6 +727,7 @@ export class CarModel {
       flashR: new THREE.MeshBasicMaterial({ color: 0x550000 }),
       flashB: new THREE.MeshBasicMaterial({ color: 0x000055 }),
       flashA: new THREE.MeshBasicMaterial({ color: 0x553300 }),
+      paint: new THREE.MeshPhongMaterial({ color: this.colour.clone(), shininess: 90, specular: 0x777777 }),
     };
     this.addMats(type);
     this.group = new THREE.Group();
@@ -708,6 +757,14 @@ export class CarModel {
       m.binGreen ??= new THREE.MeshLambertMaterial({ color: 0x2f7d3a });
       m.binYellow ??= new THREE.MeshLambertMaterial({ color: 0xf2c014 });
     }
+    if (TOY[type]) {
+      m.toyYellow ??= new THREE.MeshLambertMaterial({ color: 0xf5c518 });
+      m.shinyChrome ??= new THREE.MeshPhongMaterial({ color: 0xd8dde3, shininess: 120, specular: 0xffffff });
+      m.flamesL ??= new THREE.MeshBasicMaterial({ map: flamesTex(false), transparent: true, alphaTest: 0.4 });
+      m.flamesR ??= new THREE.MeshBasicMaterial({ map: flamesTex(true), transparent: true, alphaTest: 0.4 });
+    }
+    m.plainChrome ??= m.chrome;
+    m.chrome = TOY[type] === 'diecast' ? m.shinyChrome : m.plainChrome;
     if (type === 'police') {
       m.blue ??= new THREE.MeshLambertMaterial({ color: 0x1f3f9a });
       m.policeSign ??= new THREE.MeshLambertMaterial({ map: policeTex() });
@@ -722,7 +779,20 @@ export class CarModel {
     for (const c of [...g.children]) { g.remove(c); c.geometry?.dispose(); }
     const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.receiveShadow = true; g.add(o); return o; };
     const shape = CAR_SHAPES[type] || CAR_SHAPES.sedan;
-    for (const [w, h, l, x, y, z, part] of shape) add(new THREE.BoxGeometry(w, h, l), m[part], x, y, z);
+    for (const [w, h, l, x, y, z, part, tilt] of shape) add(new THREE.BoxGeometry(w, h, l), m[part], x, y, z).rotation.x = tilt || 0;
+    // Toy-brick cars get round studs on top of every coloured brick, bar the one carrying the number.
+    if (TOY[type] === 'brick') {
+      const stud = new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14);
+      shape.forEach(([w, h, l, x, y, z, part, tilt], k) => {
+        if (part !== 'body' || tilt || k === NUMBER_BOX[type]) return;
+        const nx = Math.max(1, Math.round(w / 0.48)), nz = Math.max(1, Math.round(l / 0.48));
+        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) add(stud, m.body, x - w / 2 + (i + 0.5) * w / nx, y + h / 2 + 0.05, z - l / 2 + (j + 0.5) * l / nz);
+      });
+      if (type === 'brickbuggy') {
+        add(new THREE.CylinderGeometry(0.17, 0.17, 0.3, 16), m.toyYellow, 0, 1.4, 0.35);
+        add(new THREE.CylinderGeometry(0.08, 0.08, 0.08, 12), m.toyYellow, 0, 1.59, 0.35);
+      }
+    }
     const [bw, bh, bl, , by] = shape[0];
     const big = BIG.has(type);
     const half = bl / 2, lightY = type === 'van' ? 0.75 : big ? 0.95 : by + bh * 0.15;
@@ -732,15 +802,15 @@ export class CarModel {
       add(new THREE.BoxGeometry(0.4, 0.15, 0.06), new THREE.MeshBasicMaterial({ color: 0xc01010 }), s * 0.6, lightY, half + 0.01);
     }
     const r = big ? 0.52 : type === 'van' || type === 'ute' ? 0.4 : 0.36;
-    const wheel = new THREE.CylinderGeometry(r, r, 0.3, 12).rotateZ(Math.PI / 2);
-    const wz = half - (type === 'sports' ? 0.85 : 0.75);
-    const hub = new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.04, 12).rotateZ(Math.PI / 2);
+    const wz = half - (type === 'sports' ? 0.85 : TOY[type] ? 0.8 : 0.75);
+    const brick = TOY[type] === 'brick', wide = brick ? 0.45 : 0.3;
     for (const [x, z] of (AXLES[type] || [-wz, wz]).flatMap(z => [[-1, z], [1, z]])) {
-      add(wheel, m.dark, x * (bw / 2 - 0.05), r, z);
-      add(hub, m.chrome, x * (bw / 2 + 0.11), r, z);
+      const rw = WHEEL_R[type]?.[z < 0 ? 0 : 1] ?? r, ww = wide * (rw > 0.45 && !brick ? 1.5 : 1);
+      add(new THREE.CylinderGeometry(rw, rw, ww, brick ? 20 : 12).rotateZ(Math.PI / 2), m.dark, x * (bw / 2 - 0.05), rw, z);
+      add(new THREE.CylinderGeometry(rw * (brick ? 0.72 : 0.55), rw * (brick ? 0.72 : 0.55), 0.04, 14).rotateZ(Math.PI / 2), brick ? m.stripe : m.chrome, x * (bw / 2 - 0.04 + ww / 2), rw, z);
     }
     if (this.numberMat) {
-      const roof = type === 'van' ? shape[0] : shape[1], disc = new THREE.CircleGeometry(0.34, 24);
+      const roof = shape[NUMBER_BOX[type] ?? 1], disc = new THREE.CircleGeometry(0.34, 24);
       const top = add(disc, this.numberMat, 0, roof[4] + roof[1] / 2 + 0.015, roof[5]);
       top.rotation.x = -Math.PI / 2;
       for (const sd of [-1, 1]) {
@@ -780,6 +850,7 @@ export class CarModel {
     m.flashA.color.setHex(car.dwell > 0 && on ? 0xffb020 : 0x553300);
     const wear = car.wrecked > 0 ? 1 : 1 - car.health / 100;
     this.body.color.copy(this.colour).lerp(new THREE.Color(0x2a2522), wear * 0.75);
+    m.paint.color.copy(this.body.color);
     if (this.arm) this.swing(car);
   }
 
@@ -901,14 +972,14 @@ export class Particles {
     this.cursor = 0;
   }
 
-  emit(x, y, z, kind) {
+  emit(x, y, z, kind, colour) {
     const p = this.pool[this.cursor = (this.cursor + 1) % this.pool.length];
     const look = {
       smoke: [0x555555, 2.2, 0.7, 1.4], fire: [0xff7a1a, 0.9, 1.0, 2.6], spark: [0xffe066, 0.8, 0.45, 4],
       dust: [0xb8a88a, 1.6, 0.5, 0.8], leaf: [0x4f7a2a, 1.4, 0.9, 0.3], bbq: [0xe2e2e2, 2.6, 0.3, 1.6],
-      splinter: [0x8a6a48, 1.1, 0.95, 0.2],
+      splinter: [0x8a6a48, 1.1, 0.95, 0.2], brick: [0xffffff, 1.4, 1, 0.05],
     }[kind];
-    p.s.material.color.setHex(look[0]);
+    p.s.material.color.setHex(colour ?? look[0]);
     p.s.material.blending = kind === 'fire' || kind === 'spark' ? THREE.AdditiveBlending : THREE.NormalBlending;
     p.s.position.set(x, y, z);
     p.life = p.max = look[1];
@@ -916,7 +987,7 @@ export class Particles {
     p.alpha = look[2];
     p.v = kind === 'leaf'
       ? [(Math.random() - 0.5) * 4, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 4]
-      : kind === 'splinter' ? [(Math.random() - 0.5) * 6, 1 + Math.random() * 2, (Math.random() - 0.5) * 6]
+      : kind === 'splinter' || kind === 'brick' ? [(Math.random() - 0.5) * 6, 1 + Math.random() * 2, (Math.random() - 0.5) * 6]
       : [(Math.random() - 0.5) * 2, kind === 'spark' ? 3 + Math.random() * 3 : 1.5 + Math.random(), (Math.random() - 0.5) * 2];
     p.s.visible = true;
   }
