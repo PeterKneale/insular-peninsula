@@ -23,7 +23,7 @@ def main(argv=None):
     gd.add_argument("--public", action="store_true", help="a shareable copy without the drive, home or photo colours, to data/gamedata/<name>_public/")
     sub.add_parser("site", help="build the GitHub Pages site (game + public map) in data/site/")
     g = sub.add_parser("play", help="serve the project and open a game in the browser")
-    g.add_argument("game", nargs="?", default="street_race")
+    g.add_argument("game", nargs="?", default="insular_peninsula")
     g.add_argument("--port", type=int, default=8766)
     g.add_argument("--no-open", action="store_true")
     s = sub.add_parser("serve", help="open the 3D viewer in a browser")

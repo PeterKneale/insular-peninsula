@@ -261,7 +261,15 @@ const centre = document.getElementById('centre');
 const menu = document.getElementById('menu');
 const menuText = menu.querySelector('.text');
 let minimapBase = makeMinimapBase();
-loading.remove();
+// Opening credits stay up for a few seconds (a key or click skips them), then fade out.
+const endCredits = () => {
+  loading.classList.add('gone');
+  setTimeout(() => loading.remove(), 900);
+};
+loading.querySelector('.status').textContent = 'Press any key or click to start';
+loading.addEventListener('click', endCredits, { once: true });
+addEventListener('keydown', endCredits, { once: true });
+setTimeout(endCredits, Math.max(0, 3500 - performance.now()));
 if (!PUBLISHED) watchWorld();
 
 let paused = false;
@@ -1056,7 +1064,7 @@ function drawTrackMap() {
 
 function updateMenu() {
   const t = race.tracks[race.track], solo = joined.filter(Boolean).length === 1;
-  let html = '<h1>Choose your car</h1>';
+  let html = '<div class="game">Grand Tourer · Insular Peninsula</div><h1>Choose your car</h1>';
   html += `<div class="row modes"><span class="${race.explore ? '' : 'on'}">Race</span><span class="${race.explore ? 'on' : ''}">Explore</span><em>X (or M) to change</em></div>`;
   html += race.explore ? '<p class="blurb">Free drive: no checkpoints and no finish line. Go anywhere you like.</p>' : '';
   const many = race.tracks.length > 1 ? ` <em>(${race.track + 1} of ${race.tracks.length}) · LB / RB (or [ ]) to change</em>` : '';

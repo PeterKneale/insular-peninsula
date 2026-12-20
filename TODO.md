@@ -1,4 +1,4 @@
-# Street Race todo
+# Grand Tourer: Insular Peninsula todo
 
 ## Doing
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)

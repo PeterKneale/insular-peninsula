@@ -6,7 +6,7 @@ from pathlib import Path
 from .config import DATA, ROOT, Area
 
 
-def build(area: Area, game: str = "street_race") -> Path:
+def build(area: Area, game: str = "insular_peninsula") -> Path:
     src = DATA / "gamedata" / f"{area.name}_public"
     if not (src / "scene.json").exists():
         raise SystemExit("No public map yet: run `mapkit gamedata --public` first")

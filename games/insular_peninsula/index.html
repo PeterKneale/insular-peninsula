@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Street Race</title>
+<title>Grand Tourer: Insular Peninsula</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 15px system-ui, sans-serif; color: #fff; user-select: none; }
   canvas#view { display: block; }
@@ -79,7 +79,16 @@
   #menu.short .blurb, #menu.short small { display: none; }
   #menu.short .text { gap: .3em; }
   #menu.short .seats { grid-template-columns: auto auto 1fr auto auto 1fr; }
-  #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #10202e; }
+  #loading { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
+             background: radial-gradient(ellipse at center, #1d3d5c, #0a1520 70%); transition: opacity .8s; cursor: pointer; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading .gt { font-size: clamp(40px, 9vw, 120px); font-weight: 900; font-style: italic; letter-spacing: .04em; line-height: 1;
+                 background: linear-gradient(#fff 30%, #9cc6ec); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 10px #000a); }
+  #loading .ip { font-size: clamp(18px, 3.2vw, 40px); font-weight: 700; letter-spacing: .35em; text-transform: uppercase; color: #ffd400; }
+  #loading .by { margin-top: 28px; font-size: 18px; opacity: .9; }
+  #loading .data { max-width: 720px; font-size: 13px; line-height: 1.6; opacity: .6; padding: 0 20px; }
+  #loading .status { margin-top: 18px; font-size: 14px; opacity: .7; }
+  #menu .game { font-size: .85em; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: #ffd400; }
   #trackmap { flex: none; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 6px 20px #000a; }
   #attrib { z-index: 4; position: absolute; right: 6px; bottom: 2px; font-size: 10px; opacity: .6; pointer-events: none; }
 </style>
@@ -96,7 +105,13 @@
 <div id="centre"></div>
 <div id="attrib">Map data © OpenStreetMap contributors · Overture Maps Foundation · terrain: LiDAR DEM © Geoscience Australia (CC BY 4.0) and Mapzen tiles</div>
 <div id="toast"></div>
-<div id="loading">Loading the neighbourhood…</div>
+<div id="loading">
+  <div class="gt">GRAND TOURER</div>
+  <div class="ip">Insular Peninsula</div>
+  <div class="by">A game by Peter Kneale, built with Claude</div>
+  <div class="data">Streets and places: OpenStreetMap contributors · Buildings: Overture Maps Foundation<br>Ground, buildings and trees: NSW Spatial Services LiDAR via Geoscience Australia ELVIS (CC BY 4.0) · Terrain tiles: Mapzen</div>
+  <div class="status">Loading the neighbourhood…</div>
+</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>
