@@ -64,6 +64,7 @@ let scene3d = null;
 let streets = null;
 let treeView = null;
 let fences = null;
+let aimShadow = null;
 let critters = null;
 let playgrounds = null;
 let smokeSources = [];
@@ -135,6 +136,7 @@ async function buildVisuals(version) {
   course3d = course;
   streets = streetIndex(data.roads || []);
   treeView = world?.trees || null;
+  aimShadow = world?.sun || null;
   critters = wildlife;
   smokeSources = signs?.smoke || [];
   people = walkers;
@@ -682,6 +684,15 @@ function layout(n) {
   sound.setPlayers(n);
 }
 
+const SHADOW_NEAR = 90;
+
+// Each view gets its own sharp shadow box centred where it looks.
+function shadowAt(x, y, z, size) {
+  if (!aimShadow) return;
+  aimShadow(x, y, z, size);
+  renderer.shadowMap.needsUpdate = true;
+}
+
 function render(dt) {
   const w = innerWidth, h = innerHeight;
   if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
@@ -700,6 +711,7 @@ function render(dt) {
       cam.fov = 55;
       cam.aspect = r.w / r.h;
       cam.updateProjectionMatrix();
+      shadowAt(car.x, car.y, car.z, SHADOW_NEAR);
       renderer.setViewport(r.x, r.y, r.w, r.h);
       renderer.setScissor(r.x, r.y, r.w, r.h);
       renderer.render(scene3, cam);
@@ -715,6 +727,8 @@ function render(dt) {
     cam.aspect = r.w / r.h;
     cam.fov += ((car.boosting > 0 ? 80 : 68) - cam.fov) * (1 - Math.exp(-dt * 4));
     cam.updateProjectionMatrix();
+    // The shadow box sits a little ahead of the car, where the player is looking.
+    shadowAt(car.x + fx * 40, car.y, car.z + fz * 40, SHADOW_NEAR);
     renderer.setViewport(r.x, r.y, r.w, r.h);
     renderer.setScissor(r.x, r.y, r.w, r.h);
     renderer.render(scene3, cam);
@@ -740,6 +754,7 @@ function render(dt) {
     });
     overview.aspect = r.w / r.h;
     overview.updateProjectionMatrix();
+    shadowAt(cx, 0, cz, Math.min(400, Math.max(120, up * 0.9)));
     renderer.setViewport(r.x, r.y, r.w, r.h);
     renderer.setScissor(r.x, r.y, r.w, r.h);
     // No haze from up high.

@@ -11,13 +11,14 @@ export function buildWorld(scene3, data, ground, tiles) {
   scene3.background = new THREE.Color(0x9cc6ec);
   scene3.fog = new THREE.Fog(0xb4d2ec, 160, 700);
   scene3.add(new THREE.HemisphereLight(0xdcecff, 0x55603f, 1.6));
-  scene3.add(sunLight(data));
+  const sun = sunLight(data);
+  scene3.add(sun);
   scene3.add(terrain(data, ground, tiles), buildings(data, ground));
   if (data.kerbs?.length) scene3.add(kerbs(data, ground));
   if (data.medians?.length) scene3.add(medians(data, ground));
   const treeView = new TreeView(data, ground);
   scene3.add(...treeView.meshes);
-  return { trees: treeView };
+  return { trees: treeView, sun: sun.userData.aim };
 }
 
 // Late-afternoon summer sun from the west-north-west; one baked shadow map covers the race area.
@@ -29,13 +30,31 @@ function sunLight(data) {
   sun.position.set(cx + dir.x * 800, dir.y * 800, cz + dir.z * 800);
   sun.target.position.set(cx, 0, cz);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 100, far: 1600 });
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.4;
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.05;
   const g = new THREE.Group();
   g.add(sun, sun.target);
+  // Re-centres a tight shadow box on (x, z), snapped to whole shadow texels in light space so edges don't crawl.
+  const across = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize(), upward = new THREE.Vector3().crossVectors(across, dir);
+  const p = new THREE.Vector3();
+  g.userData.aim = (x, y, z, size) => {
+    const texel = 2 * size / sun.shadow.mapSize.x;
+    p.set(x, y, z);
+    const a = p.dot(across), b = p.dot(upward);
+    p.addScaledVector(across, Math.round(a / texel) * texel - a).addScaledVector(upward, Math.round(b / texel) * texel - b);
+    sun.target.position.copy(p);
+    sun.position.copy(p).addScaledVector(dir, 600);
+    sun.target.updateMatrixWorld();
+    sun.updateMatrixWorld();
+    const cam = sun.shadow.camera;
+    if (cam.right !== size) {
+      Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 200, far: 1100 });
+      cam.updateProjectionMatrix();
+    }
+  };
   return g;
 }
 
@@ -877,7 +896,7 @@ export class CarModel {
     this.addMats(type);
     const g = this.group, m = this.mats;
     for (const c of [...g.children]) { g.remove(c); c.geometry?.dispose(); }
-    const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.receiveShadow = true; g.add(o); return o; };
+    const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.receiveShadow = o.castShadow = true; g.add(o); return o; };
     const shape = CAR_SHAPES[type] || CAR_SHAPES.sedan;
     for (const [w, h, l, x, y, z, part, tilt] of shape) add(new THREE.BoxGeometry(w, h, l), m[part], x, y, z).rotation.x = tilt || 0;
     // Toy-brick cars get round studs on top of every coloured brick, bar the one carrying the number.
@@ -927,7 +946,7 @@ export class CarModel {
       this.arm = { boom, grip, bin };
     }
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(bw + 0.5, bl + 0.6).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false }));
     shadow.position.y = 0.04;
     g.add(shadow);
   }
