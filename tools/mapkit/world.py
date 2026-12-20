@@ -480,7 +480,8 @@ def build(area: Area) -> Path:
         "counts": {"buildings": len(buildings), "roads": len(roads_out), "features": len(points_out),
                    "barriers": len(barriers_out), "captures": len(captures_out)},
         "attribution": ["Map data © OpenStreetMap contributors, ODbL 1.0",
-                        "Elevation: AWS Terrain Tiles (Mapzen terrarium); see their source attribution"],
+                        "Elevation: AWS Terrain Tiles (Mapzen terrarium); see their source attribution",
+                        "Elevation: LiDAR DEM in data/elevation (Geoscience Australia / NSW Spatial Services, CC BY 4.0) where present"],
     }
     (out / "world.json").write_text(json.dumps(manifest, indent=2))
     print(f"Wrote {out.relative_to(DATA.parent)}: {len(buildings)} buildings, {len(roads_out)} roads, "

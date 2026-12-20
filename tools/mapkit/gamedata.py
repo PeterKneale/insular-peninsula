@@ -46,6 +46,53 @@ def _box_blur(a: np.ndarray, r: int) -> np.ndarray:
     return a
 
 
+def _bridge_decks(elev: np.ndarray, roads: list, c0: int, r0: int, grade: float = 0.12):
+    """LiDAR ground has no bridges: lay a straight deck on each; overpasses get a mound so the road below humps over."""
+    H, W = elev.shape
+    ground = elev.copy()
+    drive = [r for r in roads if not r.get("bridge") and r["type"] in TRACK_ROADS]
+    for r in roads:
+        if not r.get("bridge"):
+            continue
+        p = np.array(r["points"], float) - (c0, r0)
+        seg = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+        if seg[-1] < 2:
+            continue
+        s = np.arange(0, seg[-1] + 0.25, 0.5)
+        x, y = np.interp(s, seg, p[:, 0]), np.interp(s, seg, p[:, 1])
+        ends = [ground[int(np.clip(y[i], 0, H - 1)), int(np.clip(x[i], 0, W - 1))] for i in (0, -1)]
+        deck = np.interp(s, [0, seg[-1]], ends)
+        over = any(q.get("name") != r.get("name") and _crosses(p, np.array(q["points"]) - (c0, r0)) for q in drive)
+        if over and r["type"] not in TRACK_ROADS:
+            continue
+        under = ground[np.clip(y.astype(int), 0, H - 1), np.clip(x.astype(int), 0, W - 1)]
+        half = r.get("width_m", 4) / 2 + 0.7
+        fade = min(60.0, max(25.0, float((deck - under).max()) / grade)) if over else 6.0
+        reach = half + fade
+        for dy in np.arange(-reach, reach + 0.5, 0.5):
+            for dx in np.arange(-reach, reach + 0.5, 0.5):
+                dist = math.hypot(dx, dy)
+                if dist > reach:
+                    continue
+                w = 1.0 if dist <= half else 0.5 + 0.5 * math.cos(math.pi * (dist - half) / fade)
+                ix, iy = (x + dx).astype(int), (y + dy).astype(int)
+                ok = (ix >= 0) & (iy >= 0) & (ix < W) & (iy < H)
+                ix, iy = ix[ok], iy[ok]
+                np.maximum.at(elev, (iy, ix), w * deck[ok] + (1 - w) * ground[iy, ix])
+
+
+def _crosses(a: np.ndarray, b: np.ndarray) -> bool:
+    for p1, p2 in zip(a, a[1:]):
+        for q1, q2 in zip(b, b[1:]):
+            d = (p2[0] - p1[0]) * (q2[1] - q1[1]) - (p2[1] - p1[1]) * (q2[0] - q1[0])
+            if d:
+                t = ((q1[0] - p1[0]) * (q2[1] - q1[1]) - (q1[1] - p1[1]) * (q2[0] - q1[0])) / d
+                u = ((q1[0] - p1[0]) * (p2[1] - p1[1]) - (q1[1] - p1[1]) * (p2[0] - p1[0])) / d
+                if 0 < t < 1 and 0 < u < 1:
+                    return True
+    return False
+
+
 def _dilate(mask: np.ndarray, r: int) -> np.ndarray:
     out = mask.copy()
     for dy in range(-r, r + 1):
@@ -108,6 +155,7 @@ def export(area: Area, public: bool = False) -> Path:
     elev = _box_blur(elev, 3)
     for mask, level in lakes:
         elev[mask] = level
+    _bridge_decks(elev, json.loads((world / "roads.json").read_text()), c0, r0)
     base_m = float(elev.min())
     height = (elev - base_m).astype("<f4")
     surf = surf_all[r0:r1, c0:c1].copy()

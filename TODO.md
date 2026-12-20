@@ -4,7 +4,7 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] LiDAR: real ground heights and building heights from NSW elevation data (CC BY 4.0). Blocked: the old ELVIS download API is gone and the Geoscience Australia 5 m LiDAR DEM service errors on downloads. Needs the 1 m DEM and point cloud tiles ordered from elevation.fsdf.org.au and saved in data/elevation/
+- [ ] LiDAR building and tree heights from the NSW point clouds (LAZ, downloaded to data/elevation/; needs a LAZ reader)
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
@@ -15,6 +15,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] LiDAR ground: NSW 1 m DEM (2020 survey, 2013 to fill) with straight bridge decks and humps under overpasses
 - [x] Track selection: four tracks (Race to School and Back, Manly Dam Adventure, Mermaid Pool Run, Condamine Cruise), changed with LB/RB or [ ] / T on a suburb map with markers for home, the school, Manly Dam and the Mermaid Pool
 - [x] A public build for GitHub Pages (`mapkit gamedata --public`, `mapkit site`): no home, drive, school or photo colours, and trimmed map edges; private settings live in area.local.toml and landmarks.local.toml
 - [x] Snapping turtles in Manly Dam (paddle about, snap, dive from cars) and 90 water lilies with pink flowers by the northern end of the dam wall
