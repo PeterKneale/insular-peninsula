@@ -4,7 +4,6 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] Better car names, like Dad's Tesla and Mum's Taxi
 - [ ] More cars on the starting lineup: a few built from toy bricks (blocky panels, round studs) and a few toy die-cast hot rods (shiny paint, flames, big back wheels, chrome engine); original designs, no brand names or logos
 - [ ] LiDAR tree heights and positions from the point cloud vegetation
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
@@ -16,6 +15,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Car names: Nan's Zippy Hatch, Mum's Taxi, Dad's Tesla, Uncle's Ute and The Plumber's Van
 - [x] Explore mode: free driving with no countdown, checkpoints or finish; reset drops you on the nearest road (X or M on the home screen)
 - [x] Home screen: a menu pane with mode, track, police and a join line for each of players 1 to 4, and each player's own keys or controller buttons on their car card
 - [x] Screen layouts with the overview: 1 player half and half, 2 players P1 | overview | P2, 3 players in quarters with the overview last, 4 players 1, 2, overview, 3, 4

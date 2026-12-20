@@ -90,11 +90,11 @@ export const SURFACE_OF = {
 
 // Car types: top speed m/s, acceleration m/s², grip and steering relative to the sedan, toughness divides damage taken.
 export const CARS = [
-  { id: 'hatch', name: 'Hatchback', blurb: 'Nippy and nimble, but crumples easily.', top: 28, accel: 11.5, grip: 1.15, steer: 1.15, tough: 0.85, mass: 0.85, offroad: 0 },
-  { id: 'sedan', name: 'Sedan', blurb: 'The all-rounder.', top: 30, accel: 10, grip: 1, steer: 1, tough: 1, mass: 1, offroad: 0 },
-  { id: 'sports', name: 'Sports Coupe', blurb: 'Fastest on the street. Fragile and twitchy.', top: 34, accel: 12.5, grip: 0.9, steer: 1.05, tough: 0.7, mass: 0.9, offroad: 0 },
-  { id: 'ute', name: 'Ute', blurb: 'Tough, heavy and happy on the grass.', top: 27, accel: 9, grip: 1, steer: 0.9, tough: 1.35, mass: 1.4, offroad: 0.35 },
-  { id: 'van', name: 'Delivery Van', blurb: 'Slow, but wins every shoving match.', top: 25, accel: 8, grip: 0.85, steer: 0.82, tough: 1.7, mass: 1.8, offroad: 0.1 },
+  { id: 'hatch', name: "Nan's Zippy Hatch", blurb: 'Nippy and nimble, but crumples easily. Nan drives it like a rally car.', top: 28, accel: 11.5, grip: 1.15, steer: 1.15, tough: 0.85, mass: 0.85, offroad: 0 },
+  { id: 'sedan', name: "Mum's Taxi", blurb: 'The all-rounder. Has done a million school runs.', top: 30, accel: 10, grip: 1, steer: 1, tough: 1, mass: 1, offroad: 0 },
+  { id: 'sports', name: "Dad's Tesla", blurb: 'Fastest on the street. Fragile and twitchy, and very quiet.', top: 34, accel: 12.5, grip: 0.9, steer: 1.05, tough: 0.7, mass: 0.9, offroad: 0 },
+  { id: 'ute', name: "Uncle's Ute", blurb: 'Tough, heavy and happy on the grass. Smells of fishing bait.', top: 27, accel: 9, grip: 1, steer: 0.9, tough: 1.35, mass: 1.4, offroad: 0.35 },
+  { id: 'van', name: "The Plumber's Van", blurb: 'Slow, but wins every shoving match.', top: 25, accel: 8, grip: 0.85, steer: 0.82, tough: 1.7, mass: 1.8, offroad: 0.1 },
 ];
 // Traffic-only vehicles; length and width in metres.
 export const NPC_VEHICLES = [
