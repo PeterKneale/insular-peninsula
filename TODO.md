@@ -8,7 +8,7 @@
 ## Later (from docs/building-realism-plan.md)
 
 ## Done
-- [x] Beach Run track: down to Manly Beach, along North and South Steyne by the surf, up to Queenscliff and back
+- [x] Beach Run track: down to Manly Beach, along North Steyne by the surf, up to Queenscliff and back
 - [x] Beaches run down to the water (OSM's sand stopped short of the sea), with sets of waves rolling in and foam surging up the sand at Manly, Queenscliff, Freshwater, Curl Curl and Shelly Beach
 - [x] Surfers wait out the back, catch a wave and ride it in standing up, then paddle back out
 - [x] Kid says "Can we go for a swim?" near the beach
