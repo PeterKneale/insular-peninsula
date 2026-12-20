@@ -30,6 +30,9 @@ CRISP_ROADS = MARKED_ROADS | {"service", "living_street"}
 VERGE_M = 1.6  # grass between kerb and footpath
 FOOTPATH_M = 1.3
 FENCE = 5  # solid cell value for fence panels cars can smash
+SHOP_TYPES = {"school", "commercial", "retail", "industrial", "warehouse", "office", "apartments", "kindergarten", "church", "hospital", "supermarket"}
+BAY_M = 3.5  # window bay width on a wall, matching the game's facade shader
+FRONT_FENCE_SHARE = 0.35
 
 
 def _pick(seed: str, options: list[str]) -> str:
@@ -175,7 +178,9 @@ def export(area: Area, public: bool = False) -> Path:
         rings = [[(x - c0, y - r0) for x, y in ring] for ring in b["footprint"]]
         if not any(0 <= x < W and 0 <= y < H for ring in rings for x, y in ring):
             continue
-        ring = rings[0]
+        ring = rings[0][:-1] if len(rings[0]) > 1 and rings[0][0] == rings[0][-1] else rings[0]
+        if _signed_area(ring) < 0:
+            ring = ring[::-1]
         lo, hi = _ground_range(height, ring)
         key = b.get("osm") or b.get("overture") or f"lidar{b['id']}"
         roof = max(b["roof_m"] - base_m, hi + 2.2) if "roof_m" in b else hi + max(b["height_m"], 2.5)
@@ -189,6 +194,7 @@ def export(area: Area, public: bool = False) -> Path:
             "roofColour": b.get("roof_colour") or _pick("r" + key, ROOF_COLOURS),
             "type": b.get("type"),
             "roofShape": b.get("roof_shape"),
+            "_key": key,
         })
 
     local = [dict(r, points=[(x - c0, y - r0) for x, y in r["points"]]) for r in all_roads if r["type"] in CRISP_ROADS]
@@ -201,6 +207,10 @@ def export(area: Area, public: bool = False) -> Path:
                     if 0 <= cx < W and 0 <= cy < H and surf[cy, cx] != M["asphalt"] and ids[cy, cx] == 0:
                         surf[cy, cx] = M["paving"]
 
+    plots = _frontages(buildings, surf, ids, M)
+    for b in buildings:
+        b.pop("_key")
+
     # Trees: scattered by ground type, clear of roads, buildings and water.
     hard = np.isin(surf, [M[n] for n in ("asphalt", "paving", "parking", "concrete", "water", "building_floor",
                                          "pitch", "playground", "sand", "rail", "dirt_path", "gravel")])
@@ -212,7 +222,7 @@ def export(area: Area, public: bool = False) -> Path:
     pts = lidar.point_grids(area)
     covered = np.zeros_like(blocked) if pts is None else pts["covered"][r0:r1, c0:c1]
     if pts is not None:
-        no_trunk = _dilate(np.isin(surf, [M[n] for n in ("asphalt", "water", "building_floor", "pitch", "rail", "dirt_path", "playground", "gravel", "sand")]) | (ids > 0), 1)
+        no_trunk = _dilate(np.isin(surf, [M[n] for n in ("asphalt", "water", "building_floor", "pitch", "rail", "dirt_path", "playground", "gravel", "sand", "concrete")]) | (ids > 0), 1)
         found = lidar.find_trees(pts, full_elev)
         found[:, 0] -= c0
         found[:, 1] -= r0
@@ -292,7 +302,9 @@ def export(area: Area, public: bool = False) -> Path:
     dam_walls = _dam_walls(area, c0, r0, height, surf, solid, M)
     fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
     fences += _osm_fences(world, c0, r0, surf, solid, ids, M)
+    fences += _front_fences(plots, surf, solid, ids, M)
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
+    props += [p["letterbox"] for p in plots if p.get("letterbox")]
     signs += _shop_signs(world, roads, c0, r0, W, H)
     signs += _osm_shops(area, world, roads, c0, r0, W, H, signs)
     signs += _entry_signs(area, roads, c0, r0, surf, M)
@@ -1242,6 +1254,117 @@ def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
                 ring.append([round(x - c0, 2), round(y - r0, 2)])
         out.append({"kind": g["kind"], "count": g.get("count", 4), "ring": ring, "name": way.get("tags", {}).get("name")})
     return out
+
+
+def _signed_area(ring) -> float:
+    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1])) / 2
+
+
+def _hash01(text: str) -> float:
+    return int(hashlib.md5(text.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+
+
+def _frontages(buildings: list[dict], surf, ids, M) -> list[dict]:
+    """Each building's street wall as `front` [edge, door bay, garage bay]; houses get a concrete driveway, a letterbox and maybe a front fence plan."""
+    H, W = surf.shape
+    road = surf == M["asphalt"]
+    plots = []
+    for b in buildings:
+        ring, key = b["ring"], b["_key"]
+        best, bestd = -1, 30.0
+        for i, (a, d) in enumerate(zip(ring, ring[1:] + ring[:1])):
+            L = math.dist(a, d)
+            if L < 3:
+                continue
+            nx, nz, mx, mz = (d[1] - a[1]) / L, -(d[0] - a[0]) / L, (a[0] + d[0]) / 2, (a[1] + d[1]) / 2
+            for t in range(1, int(bestd)):
+                x, z = int(mx + nx * t), int(mz + nz * t)
+                if 0 <= x < W and 0 <= z < H and road[z, x]:
+                    best, bestd = i, t
+                    break
+        if best < 0:
+            continue
+        a, d = ring[best], ring[(best + 1) % len(ring)]
+        L = math.dist(a, d)
+        n = max(1, round(L / BAY_M))
+        sp = L / n
+        house = b["type"] not in SHOP_TYPES and abs(_signed_area(ring)) < 500
+        garage, door = -1, -1
+        if house and n >= 3:
+            garage = 0 if _hash01("g" + key) < 0.5 else n - 2
+            door = min(n - 1, 2 + (n > 4)) if garage == 0 else max(0, n - 3 - (n > 4))
+        elif house:
+            door = n // 2
+        b["front"] = [best, door, garage]
+        if not house:
+            continue
+        ux, uz, nx, nz = (d[0] - a[0]) / L, (d[1] - a[1]) / L, (d[1] - a[1]) / L, -(d[0] - a[0]) / L
+        at = _frame(a, ux, uz, nx, nz)
+        du = ((door if door >= 0 else n // 2) + 0.5) * sp
+        # The front boundary: just inside the footpath, found by walking out from the front door.
+        line = bestd - 1.0
+        for t in np.arange(1.0, bestd, 0.5):
+            x, z = (int(v) for v in at(du, t))
+            if 0 <= x < W and 0 <= z < H and surf[z, x] in (M["paving"], M["asphalt"]):
+                line = t - 0.6
+                break
+        line = max(line, 1.2)
+        plot = {"key": key, "at": at, "L": L, "line": line, "gaps": []}
+        if garage >= 0:
+            g0, g1 = garage * sp + 0.5, (garage + 2) * sp - 0.5
+            plot["gaps"].append((g0 - 0.3, g1 + 0.3))
+            for t in np.arange(0, bestd + 0.5, 0.5):
+                for u in np.arange(g0, g1, 0.5):
+                    x, z = (int(v) for v in at(u, t))
+                    if 0 <= x < W and 0 <= z < H and not road[z, x] and ids[z, x] == 0 and surf[z, x] != M["water"]:
+                        surf[z, x] = M["concrete"]
+            box_u = g1 + 0.6 if door * sp > g1 else g0 - 0.6
+        else:
+            box_u = (door + 0.5) * sp + 1.2
+        plot["gaps"].append((du - 0.7, du + 0.7))
+        bx, bz = at(box_u, line)
+        if 0 <= bx < W and 0 <= bz < H and not road[int(bz), int(bx)] and ids[int(bz), int(bx)] == 0:
+            plot["letterbox"] = {"kind": "letterbox", "x": round(bx, 2), "z": round(bz, 2), "yaw": round(math.atan2(nx, -nz), 3),
+                                 "colour": int(_hash01("l" + key) * 4)}
+        if _hash01("f" + key) < FRONT_FENCE_SHARE:
+            plot["fence"] = "picket_fence" if _hash01("s" + key) < 0.5 else "brick_wall"
+        plots.append(plot)
+    return plots
+
+
+def _frame(a, ux, uz, nx, nz):
+    return lambda u, t: (a[0] + ux * u + nx * t, a[1] + uz * u + nz * t)
+
+
+def _front_fences(plots: list[dict], surf, solid, ids, M, chunk: int = 500) -> list[dict]:
+    """Low picket fences and brick walls along house fronts, gapped for the driveway and front path, grouped by map chunk."""
+    H, W = surf.shape
+    groups = {}
+    bad = {M["asphalt"], M["concrete"], M["paving"], M["water"]}
+    for p in plots:
+        if not p.get("fence"):
+            continue
+        runs, run = [], []
+        for u in [*np.arange(-1.0, p["L"] + 1.0, 0.5), p["L"] + 1.0]:
+            x, z = p["at"](u, p["line"])
+            ok = (0 <= x < W and 0 <= z < H and not any(g0 <= u <= g1 for g0, g1 in p["gaps"])
+                  and surf[int(z), int(x)] not in bad and ids[int(z), int(x)] == 0 and solid[int(z), int(x)] == 0)
+            if ok:
+                run.append((x, z))
+            if (not ok or u >= p["L"] + 1.0) and len(run) >= 4:
+                runs.append([[round(v, 2) for v in run[0]], [round(v, 2) for v in run[-1]]])
+            if not ok:
+                run = []
+        if not runs:
+            continue
+        for r in runs:
+            for x, z in _densify(r, 0.5):
+                if solid[int(z), int(x)] == 0:
+                    solid[int(z), int(x)] = FENCE
+        x, z = runs[0][0]
+        g = groups.setdefault((p["fence"], int(x // chunk), int(z // chunk)), [])
+        g += runs
+    return [{"kind": kind, "height": 1.0 if kind == "picket_fence" else 0.8, "runs": runs} for (kind, _, _), runs in groups.items()]
 
 
 def _osm_fences(world: Path, c0: int, r0: int, surf, solid, ids, M) -> list[dict]:

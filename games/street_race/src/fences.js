@@ -6,7 +6,44 @@ const STYLE = {
   school_fence: { color: 0x2e4a36, palisade: true },
   playground_fence: { color: 0x23272b, palisade: true },
   timber_fence: { color: 0x8a6a48, palisade: false },
+  picket_fence: { color: 0xf4f2ec, board: 'picket', tile: 0.16 },
+  brick_wall: { color: 0xffffff, board: 'brick', tile: 0.48 },
 };
+
+// Repeating board textures: pickets with gaps (alpha) or a running-bond brick wall.
+function boardTex(kind) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  if (kind === 'picket') {
+    x.fillStyle = '#ffffff';
+    x.beginPath();
+    x.moveTo(10, 64);
+    x.lineTo(10, 10);
+    x.lineTo(32, 0);
+    x.lineTo(54, 10);
+    x.lineTo(54, 64);
+    x.fill();
+  } else {
+    x.fillStyle = '#c9c2b4';
+    x.fillRect(0, 0, 64, 64);
+    for (let r = 0; r < 8; r++) for (let k = -1; k < 3; k++) {
+      x.fillStyle = ['#9c4a32', '#a8553a', '#8f432e'][(r + k * 2 + 3) % 3];
+      x.fillRect(k * 32 + (r % 2) * 16 + 1, r * 8 + 1, 30, 6);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// A box whose side faces tile the board texture every `tile` metres; `solid` pins every face to an opaque texel.
+function boardBox(w, h, d, x, y, z, tile, solid, tileV = tile) {
+  const g = box(w, h, d, x, y, z), uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, solid ? 0.5 : uv.getX(i) * d / tile, solid ? 0.5 : uv.getY(i) * h / tileV);
+  return g;
+}
 const box = (w, h, d, x, y, z) => {
   const g = new THREE.BoxGeometry(w, h, d);
   g.translate(x, y, z);
@@ -64,7 +101,9 @@ export class Fences {
 
   mat(kind) {
     const st = STYLE[kind] || STYLE.timber_fence;
-    return (this.mats[kind] ||= new THREE.MeshLambertMaterial({ color: st.color }));
+    return (this.mats[kind] ||= st.board
+      ? new THREE.MeshLambertMaterial({ color: st.color, map: boardTex(st.board), alphaTest: 0.5, side: THREE.DoubleSide })
+      : new THREE.MeshLambertMaterial({ color: st.color }));
   }
 
   panel(f, { a: [x0, z0], b: [x1, z1] }) {
@@ -73,6 +112,15 @@ export class Fences {
     const L = Math.hypot(x1 - x0, z1 - z0), yaw = Math.atan2(x1 - x0, z1 - z0);
     const y0 = g.heightAt(x0, z0) - cy, y1 = g.heightAt(x1, z1) - cy, mid = (y0 + y1) / 2;
     // Built along local z, then turned to face its run.
+    if (st.board) {
+      const low = Math.min(y0, y1) - 0.25, top = mid + h, bh = top - low, thick = st.board === 'brick' ? 0.23 : 0.025;
+      const parts = [boardBox(thick, bh, L, 0, (top + low) / 2, 0, st.tile, false, st.board === 'picket' ? bh : st.tile)];
+      if (st.board === 'picket') parts.push(boardBox(0.05, 0.06, L, -0.03, mid + 0.25, 0, 1, true), boardBox(0.05, 0.06, L, -0.03, mid + h - 0.25, 0, 1, true), boardBox(0.09, h + 0.05, 0.09, 0, y0 + (h + 0.05) / 2, -L / 2, 1, true));
+      else parts.push(boardBox(0.3, 0.06, L + 0.02, 0, mid + h + 0.03, 0, 1, true));
+      const geo = mergeGeometries(parts);
+      parts.forEach(p => p.dispose());
+      return { geo, fence: this.fences.indexOf(f), home: [cx, cy, cz, yaw], down: false };
+    }
     const parts = [box(0.05, 0.05, L, 0, mid + 0.18, 0), box(0.05, 0.05, L, 0, mid + h - 0.12, 0), box(0.09, h + 0.1, 0.09, 0, y0 + (h + 0.1) / 2, -L / 2)];
     const step = st.palisade ? 0.13 : 0.155, n = Math.max(1, Math.round(L / step));
     for (let k = 0; k < n; k++) {

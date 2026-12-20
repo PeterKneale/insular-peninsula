@@ -25,6 +25,8 @@ export function buildSigns(scene3, data, ground) {
     group.add(g);
   }
   for (const d of data.dam_walls || []) group.add(damWall(d, grey));
+  const boxes = (data.props || []).filter(p => p.kind === 'letterbox');
+  if (boxes.length) group.add(...letterboxes(boxes, ground));
   for (const p of data.props || []) {
     const g = p.kind === 'bbq' ? parkBbq(smoke) : p.kind === 'picnic_table' ? picnicTable() : p.kind === 'shelter' ? shelter() : null;
     if (!g) continue;
@@ -617,4 +619,24 @@ function shelter() {
   g.add(r);
   g.add(picnicTable());
   return g;
+}
+
+const LETTERBOX_COLOURS = [0xb3261e, 0x2b2b2b, 0xb9bec4, 0x2f6b3a];
+
+// Every letterbox as two instanced meshes: the post and the box on top.
+function letterboxes(list, ground) {
+  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x6b5643 }), list.length);
+  const box = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.3, 0.44).translate(0, 1.12, 0), new THREE.MeshLambertMaterial(), list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
+  list.forEach((p, i) => {
+    m.compose(new THREE.Vector3(p.x, ground.heightAt(p.x, p.z), p.z), q.setFromAxisAngle(up, -p.yaw), one);
+    post.setMatrixAt(i, m);
+    box.setMatrixAt(i, m);
+    box.setColorAt(i, c.setHex(LETTERBOX_COLOURS[p.colour % LETTERBOX_COLOURS.length]));
+  });
+  for (const mesh of [post, box]) {
+    mesh.castShadow = true;
+    mesh.computeBoundingSphere();
+  }
+  return [post, box];
 }

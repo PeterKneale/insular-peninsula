@@ -173,7 +173,7 @@ export function buildings(data, ground) {
     const wall = new THREE.Color(b.wall), roof = new THREE.Color(b.roofColour);
     const plan = roofPlan(b, ring);
     const top = plan ? plan.wallTop : b.roof;
-    const mat = wallMaterial(b, wall, k), shop = FLAT_TYPES.has(b.type), frontI = ground ? frontEdge(ring, ground) : -1;
+    const mat = wallMaterial(b, wall, k), shop = FLAT_TYPES.has(b.type), frontI = b.front ? b.front[0] : ground ? frontEdge(ring, ground) : -1;
     const house = !shop && Math.abs(THREE.ShapeUtils.area(ring)) < 500, wallH = top - 0.4 - b.base;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], d = ring[(i + 1) % ring.length], L = a.distanceTo(d);
@@ -181,7 +181,10 @@ export function buildings(data, ground) {
       const n = L < 2.2 ? 0 : Math.max(1, Math.round(L / 3.5)), sp = n ? L / n : 1;
       let kind = n ? 1 : 0, door = -1, garage = -1;
       if (i === frontI && shop) kind = 3;
-      else if (i === frontI && n) {
+      else if (i === frontI && n && b.front) {
+        kind = b.front[1] >= 0 ? 2 : 1;
+        [, door, garage] = b.front;
+      } else if (i === frontI && n) {
         kind = 2;
         if (house && n >= 3) {
           garage = k % 2 ? 0 : n - 2;
