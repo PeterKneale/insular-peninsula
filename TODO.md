@@ -7,12 +7,11 @@
 - [ ] Waiting on a licence answer: roof colours from NSW aerial imagery. The NSW_Imagery service states no licence and mixes in third-party imagery (AAM, Jacobs Ausimage), so it needs written OK from NSW Spatial Services first; the LiDAR files have no colour (RGB is all zero)
 
 ## Later (from docs/building-realism-plan.md)
-- [ ] Windows, doors and garages on street-facing walls
-- [ ] Brick and weatherboard wall textures
 - [ ] Fences, driveways and letterboxes
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Facades: windows on every storey, a front door and double garage on the wall facing the street, shopfronts on shops, and brick, weatherboard or render walls, all drawn in the wall shader (no extra geometry)
 - [x] LiDAR trees: 30,000 real tree tops from the point cloud canopy, each with its measured height (median 10 m) and crown size; trunks kept off roads, tracks and playgrounds
 - [x] Four toy cars join the lineup: Brick Buggy and Brick Tow Truck (studs, chunky wheels, bricks fly off in a crash), Flame Rod and Shark Wedge (shiny die-cast paint, flames, big back wheels)
 - [x] Car names: Nan's Zippy Hatch, Mum's Taxi, Dad's Tesla, Uncle's Ute and The Plumber's Van

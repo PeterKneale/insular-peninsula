@@ -12,7 +12,7 @@ export function buildWorld(scene3, data, ground, tiles) {
   scene3.fog = new THREE.Fog(0xb4d2ec, 160, 700);
   scene3.add(new THREE.HemisphereLight(0xdcecff, 0x55603f, 1.6));
   scene3.add(sunLight(data));
-  scene3.add(terrain(data, ground, tiles), buildings(data));
+  scene3.add(terrain(data, ground, tiles), buildings(data, ground));
   if (data.kerbs?.length) scene3.add(kerbs(data, ground));
   if (data.medians?.length) scene3.add(medians(data, ground));
   const treeView = new TreeView(data, ground);
@@ -131,35 +131,83 @@ function roofPlan(b, ring) {
   return { ...r, eave, ridge: eave + rise, gable: shape === 'gabled', wallTop: eave + OVERHANG * PITCH };
 }
 
-function buildings(data) {
-  const pos = [], col = [];
+const STOREY = 3;
+const WALL_BRICK = 0, WALL_BOARD = 1, WALL_RENDER = 2, WALL_PLAIN = 3;
+const NO_FACADE = [0, 0, 1, -1], PLAIN = [-1, -1, WALL_PLAIN, 0];
+
+// Brick for red-brown walls, otherwise weatherboard or render.
+function wallMaterial(b, wall, k) {
+  const hsl = wall.getHSL({});
+  if ((hsl.h < 0.08 || hsl.h > 0.95) && hsl.s > 0.25 && hsl.l < 0.6) return WALL_BRICK;
+  const h = (Math.sin(k * 127.1) * 43758.5453) % 1;
+  return FLAT_TYPES.has(b.type) || Math.abs(h) < 0.35 ? WALL_RENDER : WALL_BOARD;
+}
+
+// The wall facing the closest road within 30 m, as an edge index.
+function frontEdge(ring, ground) {
+  let best = -1, bestD = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], d = ring[(i + 1) % ring.length], L = a.distanceTo(d);
+    if (L < 3) continue;
+    const nx = (d.y - a.y) / L, nz = -(d.x - a.x) / L, mx = (a.x + d.x) / 2, mz = (a.y + d.y) / 2;
+    for (let t = 1; t < Math.min(bestD, 30); t++) {
+      if (ground.isRoad(mx + nx * t, mz + nz * t)) { bestD = t; best = i; break; }
+    }
+  }
+  return best;
+}
+
+export function buildings(data, ground) {
+  const pos = [], col = [], wallAttr = [], frontAttr = [];
   const c = new THREE.Color();
-  const push = (p, colour) => { pos.push(...p); col.push(colour.r, colour.g, colour.b); };
+  let facade = NO_FACADE, front = PLAIN;
+  const push = (p, colour) => { pos.push(...p); col.push(colour.r, colour.g, colour.b); wallAttr.push(...facade); frontAttr.push(...front); };
   const tri = (a, b, d, colour) => { push(a, colour); push(b, colour); push(d, colour); };
   const quad = (a, b, d, e, colour) => { tri(a, b, d, colour); tri(a, d, e, colour); };
   let pitched = 0;
-  for (const b of data.buildings) {
+  data.buildings.forEach((b, k) => {
     let ring = b.ring.map(([x, z]) => new THREE.Vector2(x, z));
     if (ring.length > 1 && ring[0].equals(ring[ring.length - 1])) ring = ring.slice(0, -1);
-    if (ring.length < 3) continue;
+    if (ring.length < 3) return;
     if (THREE.ShapeUtils.isClockWise(ring)) ring.reverse();
     const wall = new THREE.Color(b.wall), roof = new THREE.Color(b.roofColour);
     const plan = roofPlan(b, ring);
     const top = plan ? plan.wallTop : b.roof;
+    const mat = wallMaterial(b, wall, k), shop = FLAT_TYPES.has(b.type), frontI = ground ? frontEdge(ring, ground) : -1;
+    const house = !shop && Math.abs(THREE.ShapeUtils.area(ring)) < 500, wallH = top - 0.4 - b.base;
     for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], d = ring[(i + 1) % ring.length];
+      const a = ring[i], d = ring[(i + 1) % ring.length], L = a.distanceTo(d);
+      // Window bays of about 3.5 m; the street wall gets a front door and, on a wide house, a double garage.
+      const n = L < 2.2 ? 0 : Math.max(1, Math.round(L / 3.5)), sp = n ? L / n : 1;
+      let kind = n ? 1 : 0, door = -1, garage = -1;
+      if (i === frontI && shop) kind = 3;
+      else if (i === frontI && n) {
+        kind = 2;
+        if (house && n >= 3) {
+          garage = k % 2 ? 0 : n - 2;
+          door = garage === 0 ? Math.min(n - 1, 2 + (n > 4 ? 1 : 0)) : Math.max(0, n - 3 - (n > 4 ? 1 : 0));
+        } else door = Math.floor(n / 2);
+      }
       // Slightly darker lower storey and a pale band under the eaves read as a building at a distance.
       const low = c.copy(wall).multiplyScalar(0.9).clone();
-      for (const [y0, y1, colour] of [[b.base, top - 0.4, low], [top - 0.4, top, wall.clone().lerp(new THREE.Color(1, 1, 1), 0.35)]]) {
-        push([a.x, y0, a.y], colour); push([a.x, y1, a.y], colour); push([d.x, y1, d.y], colour);
-        push([a.x, y0, a.y], colour); push([d.x, y1, d.y], colour); push([d.x, y0, d.y], colour);
+      for (const [y0, y1, colour, band] of [[b.base, top - 0.4, low, false], [top - 0.4, top, wall.clone().lerp(new THREE.Color(1, 1, 1), 0.35), true]]) {
+        const v0 = y0 - b.base, v1 = y1 - b.base, w = (u, v) => [u, v, sp, band ? 0 : kind];
+        front = band ? PLAIN : [door, garage, mat, wallH];
+        facade = w(0, v0); push([a.x, y0, a.y], colour);
+        facade = w(0, v1); push([a.x, y1, a.y], colour);
+        facade = w(L, v1); push([d.x, y1, d.y], colour);
+        facade = w(0, v0); push([a.x, y0, a.y], colour);
+        facade = w(L, v1); push([d.x, y1, d.y], colour);
+        facade = w(L, v0); push([d.x, y0, d.y], colour);
       }
     }
+    facade = NO_FACADE;
+    front = PLAIN;
     if (!plan) {
-      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(ring, [])) {
-        for (const v of [ring[i], ring[k], ring[j]]) push([v.x, b.roof, v.y], roof);
+      for (const [i, j, kk] of THREE.ShapeUtils.triangulateShape(ring, [])) {
+        for (const v of [ring[i], ring[kk], ring[j]]) push([v.x, b.roof, v.y], roof);
       }
-      continue;
+      return;
     }
     pitched++;
     const { ux, uy, cx, cz, eave, ridge } = plan;
@@ -179,15 +227,64 @@ function buildings(data) {
       tri(c10, c11, r1, roof);
       tri(c01, c00, r0, shade);
     }
-  }
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aWall', new THREE.Float32BufferAttribute(wallAttr, 4));
+  g.setAttribute('aFront', new THREE.Float32BufferAttribute(frontAttr, 4));
   g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(g, facadeMaterial());
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.userData.pitched = pitched;
   return mesh;
+}
+
+// Lambert walls with windows, doors, garages and brick or weatherboard drawn in the fragment shader from wall metres.
+function facadeMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aWall;\nattribute vec4 aFront;\nvarying vec4 vWall;\nvarying vec4 vFront;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = aWall;\nvFront = aFront;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vWall;\nvarying vec4 vFront;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      if (vFront.z < 2.5) {
+        float u = vWall.x, v = vWall.y, sp = vWall.z, kind = vWall.w, mat = vFront.z;
+        float px = max(fwidth(u), fwidth(v));
+        vec3 base = diffuseColor.rgb;
+        if (mat < 0.5) {
+          float row = floor(v / 0.086), bu = (u + mod(row, 2.0) * 0.12) / 0.24;
+          float mortar = max(step(fract(v / 0.086), 0.13), step(fract(bu), 0.05));
+          float h = fract(sin(dot(vec2(row, floor(bu)), vec2(12.9898, 78.233))) * 43758.5453);
+          base = mix(mix(base * (0.88 + 0.24 * h), mix(base, vec3(0.78, 0.76, 0.72), 0.55), mortar), base, smoothstep(0.005, 0.014, px));
+        } else if (mat < 1.5) {
+          base *= mix(0.8 + 0.2 * smoothstep(0.0, 0.3, fract(v / 0.18)), 0.92, smoothstep(0.012, 0.04, px));
+        }
+        if (kind > 0.5) {
+          float tile = floor(u / sp), lu = u - (tile + 0.5) * sp, storey = floor(v / ${STOREY}.0), lv = v - storey * ${STOREY}.0;
+          bool fits = storey * ${STOREY}.0 + 2.35 < vFront.w, ground = storey < 0.5;
+          vec3 glass = mix(vec3(0.16, 0.2, 0.26), vec3(0.42, 0.52, 0.6), smoothstep(1.2, 2.2, lv));
+          vec3 frame = vec3(0.93, 0.93, 0.9);
+          bool doorTile = ground && kind > 1.5 && kind < 2.5 && abs(tile - vFront.x) < 0.5;
+          bool garageTile = ground && vFront.y > -0.5 && tile > vFront.y - 0.5 && tile < vFront.y + 1.5;
+          if (ground && kind > 2.5) {
+            float hw = sp * 0.5 - 0.25;
+            if (abs(lu) < hw && lv > 0.35 && lv < 2.7) base = (abs(lu) > hw - 0.08 || lv < 0.43 || lv > 2.62) ? vec3(0.25) : glass;
+          } else if (garageTile) {
+            float gu = u - (vFront.y + 1.0) * sp;
+            if (abs(gu) < sp - 0.35 && lv < 2.15) base = (abs(gu) > sp - 0.45 || lv > 2.05) ? frame : vec3(0.86, 0.86, 0.84) * (0.9 + 0.1 * step(0.08, fract(lv / 0.3)));
+          } else if (doorTile) {
+            if (abs(lu) < 0.5 && lv < 2.15) base = (abs(lu) > 0.42 || lv > 2.07) ? frame : vec3(0.36, 0.22, 0.14) * (0.92 + 0.08 * step(0.5, fract(lv / 0.5)));
+          } else if (fits && abs(lu) < 0.72 && lv > 0.85 && lv < 2.3) {
+            base = (abs(lu) > 0.64 || lv < 0.93 || lv > 2.22 || abs(lu) < 0.03) ? frame : glass;
+          }
+        }
+        diffuseColor.rgb = base;
+      }`);
+  };
+  return m;
 }
 
 // Raised concrete kerbs along road edges.
