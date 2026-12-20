@@ -264,6 +264,7 @@ const menuText = menu.querySelector('.text');
 let minimapBase = makeMinimapBase();
 // Opening credits stay up for a few seconds (a key or click skips them), then fade out.
 const endCredits = () => {
+  unlockSpeech();
   loading.classList.add('gone');
   setTimeout(() => loading.remove(), 900);
 };
@@ -493,24 +494,51 @@ function say(k, line, who, kid = false) {
   hud.copTimer = setTimeout(() => (hud.cop.style.opacity = 0), 3200);
   const synth = window.speechSynthesis;
   if (!synth) return;
-  const u = new SpeechSynthesisUtterance(line), voices = synth.getVoices();
+  const id = ++spoken;
+  const attempt = (tries, wait) => setTimeout(() => {
+    if (id !== spoken) return;
+    const u = utterance(line, kid, synth.getVoices());
+    // Chrome drops speech whose utterance is garbage-collected.
+    speaking = u;
+    u.onstart = () => (u.started = true);
+    u.onerror = e => {
+      if (e.error === 'interrupted' || e.error === 'canceled') return;
+      console.warn('speech:', e.error);
+      speechBlocked = e.error === 'not-allowed';
+      hud.cop.textContent = `${line} (${speechBlocked ? 'click or press a key to hear voices' : `no voice: ${e.error}`})`;
+    };
+    synth.speak(u);
+    // A stuck speech engine never starts the line: reset it and try again.
+    if (tries) setTimeout(() => { if (speaking === u && !u.started && !speechBlocked) { synth.cancel(); attempt(tries - 1, 80); } }, 1500);
+  }, wait);
+  const busy = synth.speaking || synth.pending;
+  if (busy) synth.cancel();
+  attempt(1, busy ? 80 : 0);
+}
+
+function utterance(line, kid, voices) {
+  const u = new SpeechSynthesisUtterance(line);
   const aussie = voices.find(v => v.lang === 'en-AU') || voices.find(v => v.lang.startsWith('en')) || null;
   const child = kid && voices.find(v => /^(Junior|Princess)\b/.test(v.name));
   u.voice = child || aussie;
   u.rate = kid ? 1.1 : 1.05;
   u.pitch = child ? 1.2 : kid ? 2 : 0.8;
-  u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') console.warn('speech:', e.error); };
-  // Chrome drops speech whose utterance is garbage-collected, and a speak() right after cancel(); a stuck queue needs resume().
-  speaking = u;
-  const busy = synth.speaking || synth.pending;
-  if (busy) synth.cancel();
-  synth.resume();
-  setTimeout(() => { if (speaking === u) synth.speak(u); }, busy ? 60 : 0);
+  return u;
 }
-let speaking = null;
+
+// Safari only lets a page talk after it has spoken from inside a key press or click, so say nothing then.
+function unlockSpeech() {
+  const synth = window.speechSynthesis;
+  if (!synth) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  synth.speak(u);
+  speechBlocked = false;
+}
+let speaking = null, spoken = 0, speechBlocked = false;
 window.speechSynthesis?.getVoices();
-addEventListener('pointerdown', () => window.speechSynthesis?.resume());
-addEventListener('keydown', () => window.speechSynthesis?.resume());
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => speechBlocked && unlockSpeech());
 
 function handleEvents(events) {
   for (const e of events) {

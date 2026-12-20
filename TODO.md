@@ -3,11 +3,17 @@
 ## Doing
 
 ## Next
+- [ ] Beach track along the new coastline
+- [ ] Waves breaking on the beaches
+- [ ] Surfers riding the waves
+- [ ] Kid says "Can we go for a swim?" at the beach
+- [ ] Seagulls on the beach that take off and fly when you drive past
 - [ ] Waiting on a licence answer: roof colours from NSW aerial imagery. The NSW_Imagery service states no licence and mixes in third-party imagery (AAM, Jacobs Ausimage), so it needs written OK from NSW Spatial Services first; the LiDAR files have no colour (RGB is all zero)
 
 ## Later (from docs/building-realism-plan.md)
 
 ## Done
+- [x] Fix: lines showed on screen but were not spoken. Speech now unlocks on the first key or click, a stuck speech engine is reset and retried, and if a browser still blocks it the caption says why
 - [x] Map extended 1 km east to take in the whole coastline (the east edge is now ocean)
 - [x] Fix: a car could stall when something thin was under its body while driving away from it
 - [x] Fix: no voice speech. Chrome only allows speech after a key or click (controller buttons don't count), so the opening credits now wait for one
