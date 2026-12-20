@@ -65,6 +65,7 @@ let streets = null;
 let treeView = null;
 let fences = null;
 let aimShadow = null;
+let letterboxes = null;
 let critters = null;
 let playgrounds = null;
 let smokeSources = [];
@@ -139,6 +140,8 @@ async function buildVisuals(version) {
   aimShadow = world?.sun || null;
   critters = wildlife;
   smokeSources = signs?.smoke || [];
+  letterboxes = signs?.letterboxes || null;
+  race.letterboxes?.forEach((b, i) => { if (b.down) letterboxes?.knock(i, 0, 0, 0); });
   people = walkers;
   playgrounds = play;
   fences = fenceView;
@@ -201,6 +204,7 @@ async function watchWorld() {
         race.ground = ground;
         race.setTrees(data.trees || []);
         race.setFences(data.fences || []);
+        race.setLetterboxes(data.props || []);
         fallDirs.clear();
         await buildVisuals(Date.now());
         for (const t of oldTiles) t.tex.dispose();
@@ -349,6 +353,7 @@ function frame(now) {
   }
   playgrounds?.update(paused ? 0 : dt);
   if (fences?.update(paused ? 0 : dt)) renderer.shadowMap.needsUpdate = true;
+  letterboxes?.update(paused ? 0 : dt);
   particles.update(paused ? 0 : dt);
   render(dt);
   race.cars.forEach((car, i) => updateHud(i, car, inputs[i]));
@@ -431,6 +436,7 @@ function restart() {
   kerbBins.reset();
   treeView?.reset();
   fences?.reset();
+  letterboxes?.reset();
   fallDirs.clear();
   renderer.shadowMap.needsUpdate = true;
   paused = false;
@@ -493,6 +499,10 @@ function handleEvents(events) {
       if (!e.npc) rumble(e.car, e.impact / 15, 180);
       for (let k = 0; k < 8; k++) particles.emit(car.x + fx * 2, car.y + 0.8, car.z + fz * 2, 'spark');
       if (car.spec?.toy === 'brick') for (let k = 0; k < Math.min(14, e.impact); k++) particles.emit(car.x, car.y + 1, car.z, 'brick', PLAYER_COLOURS[e.car]);
+    } else if (e.type === 'letterbox') {
+      letterboxes?.knock(e.box, e.dx, e.dz, e.impact);
+      sound.crash(e.car, Math.min(4, e.impact * 0.3));
+      rumble(e.car, 0.25, 90);
     } else if (e.type === 'wanted') {
       flash(e.car, e.why === 'people' ? 'POLICE! Mind the people' : 'POLICE!', '#4da3ff');
       copSays(e.car, e.why === 'people' ? 'people' : 'crash');

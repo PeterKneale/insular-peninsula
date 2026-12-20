@@ -25,8 +25,7 @@ export function buildSigns(scene3, data, ground) {
     group.add(g);
   }
   for (const d of data.dam_walls || []) group.add(damWall(d, grey));
-  const boxes = (data.props || []).filter(p => p.kind === 'letterbox');
-  if (boxes.length) group.add(...letterboxes(boxes, ground));
+  const boxes = new Letterboxes(group, (data.props || []).filter(p => p.kind === 'letterbox'), ground);
   for (const p of data.props || []) {
     const g = p.kind === 'bbq' ? parkBbq(smoke) : p.kind === 'picnic_table' ? picnicTable() : p.kind === 'shelter' ? shelter() : null;
     if (!g) continue;
@@ -37,7 +36,7 @@ export function buildSigns(scene3, data, ground) {
   scene3.add(group);
   group.updateMatrixWorld(true);
   // Smoke sources come back in world coordinates.
-  return { smoke: smoke.map(o => o.getWorldPosition(new THREE.Vector3())) };
+  return { smoke: smoke.map(o => o.getWorldPosition(new THREE.Vector3())), letterboxes: boxes };
 }
 
 function canvasTex(w, h, draw) {
@@ -623,20 +622,84 @@ function shelter() {
 
 const LETTERBOX_COLOURS = [0xb3261e, 0x2b2b2b, 0xb9bec4, 0x2f6b3a];
 
-// Every letterbox as two instanced meshes: the post and the box on top.
-function letterboxes(list, ground) {
-  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x6b5643 }), list.length);
-  const box = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.3, 0.44).translate(0, 1.12, 0), new THREE.MeshLambertMaterial(), list.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
-  list.forEach((p, i) => {
-    m.compose(new THREE.Vector3(p.x, ground.heightAt(p.x, p.z), p.z), q.setFromAxisAngle(up, -p.yaw), one);
-    post.setMatrixAt(i, m);
-    box.setMatrixAt(i, m);
-    box.setColorAt(i, c.setHex(LETTERBOX_COLOURS[p.colour % LETTERBOX_COLOURS.length]));
-  });
-  for (const mesh of [post, box]) {
-    mesh.castShadow = true;
-    mesh.computeBoundingSphere();
+// Every letterbox as two instanced meshes, the post and the box on top; a knocked one tumbles away as its own mesh.
+class Letterboxes {
+  constructor(group, list, ground) {
+    this.list = list;
+    this.ground = ground;
+    this.group = group;
+    this.flying = [];
+    this.postGeo = new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0);
+    this.boxGeo = new THREE.BoxGeometry(0.34, 0.3, 0.44).translate(0, 1.12, 0);
+    this.postMat = new THREE.MeshLambertMaterial({ color: 0x6b5643 });
+    this.post = new THREE.InstancedMesh(this.postGeo, this.postMat, Math.max(1, list.length));
+    this.box = new THREE.InstancedMesh(this.boxGeo, new THREE.MeshLambertMaterial(), Math.max(1, list.length));
+    this.post.count = this.box.count = list.length;
+    const c = new THREE.Color();
+    list.forEach((p, i) => this.box.setColorAt(i, c.setHex(LETTERBOX_COLOURS[p.colour % LETTERBOX_COLOURS.length])));
+    this.reset();
+    for (const mesh of [this.post, this.box]) {
+      mesh.castShadow = true;
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+    }
   }
-  return [post, box];
+
+  stand(i, on) {
+    const p = this.list[i], m = new THREE.Matrix4();
+    m.compose(new THREE.Vector3(p.x, this.ground.heightAt(p.x, p.z), p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw), new THREE.Vector3(1, 1, 1).multiplyScalar(on ? 1 : 0));
+    this.post.setMatrixAt(i, m);
+    this.box.setMatrixAt(i, m);
+    this.post.instanceMatrix.needsUpdate = this.box.instanceMatrix.needsUpdate = true;
+  }
+
+  knock(i, dx, dz, speed) {
+    const p = this.list[i];
+    if (!p) return;
+    this.stand(i, false);
+    const colour = new THREE.Color();
+    this.box.getColorAt(i, colour);
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(this.postGeo, this.postMat), new THREE.Mesh(this.boxGeo, new THREE.MeshLambertMaterial({ color: colour })));
+    g.position.set(p.x, this.ground.heightAt(p.x, p.z) + 0.3, p.z);
+    g.rotation.y = -p.yaw;
+    this.group.add(g);
+    const k = Math.min(speed, 20) * 0.7;
+    this.flying.push({ g, v: [dx * k, 2 + speed * 0.15, dz * k], spin: [(Math.random() - 0.5) * 8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 8], rest: false });
+  }
+
+  update(dt) {
+    for (const f of this.flying) {
+      if (f.rest) continue;
+      const { g, v, spin } = f, floor = this.ground.heightAt(g.position.x, g.position.z) + 0.08;
+      v[1] -= 9.8 * dt;
+      g.position.x += v[0] * dt;
+      g.position.y += v[1] * dt;
+      g.position.z += v[2] * dt;
+      g.rotation.x += spin[0] * dt;
+      g.rotation.y += spin[1] * dt;
+      g.rotation.z += spin[2] * dt;
+      if (g.position.y < floor && v[1] < 0) {
+        g.position.y = floor;
+        v[1] = -v[1] * 0.3;
+        v[0] *= 0.6;
+        v[2] *= 0.6;
+        spin.forEach((s, k) => { spin[k] = s * 0.5; });
+        // Comes to rest lying on its side.
+        if (Math.hypot(v[0], v[1], v[2]) < 0.8) {
+          f.rest = true;
+          g.rotation.set(Math.PI / 2, g.rotation.y, 0, 'YXZ');
+        }
+      }
+    }
+  }
+
+  reset() {
+    for (const f of this.flying) {
+      this.group.remove(f.g);
+      f.g.children[1].material.dispose();
+    }
+    this.flying = [];
+    this.list.forEach((_, i) => this.stand(i, true));
+  }
 }

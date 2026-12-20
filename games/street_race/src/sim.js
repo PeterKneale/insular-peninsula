@@ -174,6 +174,7 @@ export class Race {
     this.graph.lineStops = Object.fromEntries(TRAFFIC.lines.map(l => [l.type, this.graph.servedStops(scene.bus_lines?.find(b => b.ref === l.ref)?.stops || [])]));
     this.setTrees(scene.trees || []);
     this.setFences(scene.fences || []);
+    this.setLetterboxes(scene.props || []);
     this.setTrack(0);
   }
 
@@ -218,6 +219,31 @@ export class Race {
     });
   }
 
+  // Letterboxes aren't solid: a car that touches one at speed sends it flying.
+  setLetterboxes(props) {
+    this.letterboxes = props.filter(p => p.kind === 'letterbox').map(p => ({ x: p.x, z: p.z, down: false }));
+    this.boxAt = new Map();
+    this.letterboxes.forEach((b, i) => {
+      const k = `${Math.floor(b.x / 8)},${Math.floor(b.z / 8)}`;
+      if (!this.boxAt.has(k)) this.boxAt.set(k, []);
+      this.boxAt.get(k).push(i);
+    });
+  }
+
+  knockLetterboxes(car) {
+    if (car.speed < 1.5 || car.wrecked > 0) return;
+    const kx = Math.floor(car.x / 8), kz = Math.floor(car.z / 8), [fx, fz] = fwd(car.heading), [rx, rz] = right(car.heading);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      for (const i of this.boxAt.get(`${kx + dx},${kz + dz}`) || []) {
+        const b = this.letterboxes[i], ox = b.x - car.x, oz = b.z - car.z;
+        if (b.down || Math.abs(ox * fx + oz * fz) > CFG.carLength / 2 + 0.2 || Math.abs(ox * rx + oz * rz) > CFG.carWidth / 2 + 0.2) continue;
+        b.down = true;
+        const s = Math.hypot(car.vx, car.vz) || 1;
+        this.events.push({ type: 'letterbox', box: i, car: car.id, dx: car.vx / s, dz: car.vz / s, impact: car.speed });
+      }
+    }
+  }
+
   restoreFences() {
     for (const p of this.fences) {
       p.broken = false;
@@ -252,6 +278,7 @@ export class Race {
     this.events = [];
     if (this.trees) this.restoreTrees();
     if (this.fences) this.restoreFences();
+    for (const b of this.letterboxes || []) b.down = false;
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const special = ['bus', 'firetruck', 'bintruck', ...(this.police ? ['police', 'police'] : [])];
@@ -444,7 +471,10 @@ export class Race {
     for (const car of this.cars) {
       if (live && car.wrecked <= 0) this.vertical(car, dt);
       else if (!live) this.settle(car);
-      if (live) this.progress(car);
+      if (live) {
+        this.progress(car);
+        this.knockLetterboxes(car);
+      }
     }
     if (this.winner !== null && this.state === 'racing') {
       const allDone = this.cars.every(c => c.finishTime !== null);

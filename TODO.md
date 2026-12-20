@@ -9,6 +9,7 @@
 ## Later (from docs/building-realism-plan.md)
 
 ## Done
+- [x] Smashable front yards: letterboxes fly off when you hit them, and picket fences and brick walls break like the other fences (tested)
 - [x] Sharp shadows: each view gets its own 9 cm shadow box centred just ahead of its car (and a wider one for the overview), snapped so edges don't shimmer; cars now cast real shadows
 - [x] Front yards: a concrete driveway from every garage to the road, 9,500 letterboxes, and 11 km of low white picket fences and brick walls (smashable) with gaps for the driveway and front path
 - [x] Facades: windows on every storey, a front door and double garage on the wall facing the street, shopfronts on shops, and brick, weatherboard or render walls, all drawn in the wall shader (no extra geometry)
