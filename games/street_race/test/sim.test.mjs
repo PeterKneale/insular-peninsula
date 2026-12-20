@@ -402,9 +402,15 @@ const aimAt = (car, t, back) => {
     `gap ${gap.toFixed(1)} m, npc ${n.speed.toFixed(1)} m/s, placed ${ahead.toFixed(1)} m ahead, knocked ${n.knocked.toFixed(1)}`);
 
   // Ram an NPC side-on at speed: it takes damage and gets knocked.
-  const m = race.npcs.find(c => c !== n && c.wrecked <= 0 && !c.spec.length);
+  // One with a clear, level run in from the side (street trees stand on the verges).
+  const clear = (c, sd) => {
+    const [hx, hz] = fwd(c.heading), y = ground.heightAt(c.x, c.z), across = Math.atan2(hz * sd, hx * sd);
+    return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every(d => !race.footprintHits(c.x - hz * sd * d, c.z + hx * sd * d, across).length && Math.abs(ground.heightAt(c.x - hz * sd * d, c.z + hx * sd * d) - y) < 1);
+  };
+  const m = race.npcs.find(c => c !== n && c.wrecked <= 0 && !c.spec.length && (clear(c, 1) || clear(c, -1)));
+  const side = clear(m, 1) ? 1 : -1;
   m.knocked = 3; m.vx = m.vz = 0;
-  const [mx, mz] = fwd(m.heading), sx = -mz, sz = mx;
+  const [mx, mz] = fwd(m.heading), sx = -mz * side, sz = mx * side;
   car.place(m.x + sx * 8, m.z + sz * 8, Math.atan2(-sx, sz));
   const [cx, cz] = fwd(car.heading);
   car.vx = cx * 18; car.vz = cz * 18;

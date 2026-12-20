@@ -215,3 +215,20 @@ def infer_buildings(ids: np.ndarray, road: np.ndarray, elev: np.ndarray, g: dict
             continue
         out.append({"footprint": [[[round(x, 1), round(y, 1)] for x, y in shape.exterior.coords[:-1]]], **stats})
     return out
+
+
+def find_trees(g: dict, elev: np.ndarray, min_m: float = 3.0) -> np.ndarray:
+    """Tree tops in the vegetation canopy: rows of grid x, y, crown radius and height above ground."""
+    from scipy import ndimage as ndi
+    from scipy.spatial import cKDTree
+
+    chm = np.nan_to_num(g["veg"] - elev, nan=0.0)
+    chm[(chm > 45) | (chm < 0)] = 0
+    smooth = ndi.gaussian_filter(chm, 1.0)
+    ys, xs = np.nonzero((smooth == ndi.maximum_filter(smooth, 5)) & (smooth >= min_m))
+    h = np.minimum(ndi.maximum_filter(chm, 3)[ys, xs], 35.0)
+    pts = np.c_[xs + 0.5, ys + 0.5]
+    # Crowns reach about half way to the next tree top, within what a tree that tall carries.
+    gap = cKDTree(pts).query(pts, k=2)[0][:, 1] if len(pts) > 1 else np.full(len(pts), 99.0)
+    r = np.clip(np.minimum(gap * 0.6, 0.22 * h + 1.0), 1.2, 7.0)
+    return np.c_[pts, r, h]

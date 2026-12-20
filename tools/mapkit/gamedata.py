@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from . import terrain
+from . import lidar, terrain
 from .config import DATA, ROOT, Area, local_settings
 
 TEX_PX_PER_M = 4
@@ -151,7 +151,8 @@ def export(area: Area, public: bool = False) -> Path:
         c0, r0, c1, r1 = c0 + tw, r0 + tn, c1 - te, r1 - ts
     W, H = c1 - c0, r1 - r0
 
-    elev = terrain.elevation_grid(area)[r0:r1, c0:c1].astype(np.float64)
+    full_elev = terrain.elevation_grid(area)
+    elev = full_elev[r0:r1, c0:c1].astype(np.float64)
     lakes = _lake_levels(world, elev, r0, r1, c0, c1)
     elev = _box_blur(elev, 3)
     for mask, level in lakes:
@@ -207,6 +208,21 @@ def export(area: Area, public: bool = False) -> Path:
     rng = random.Random(1)
     nprng = np.random.default_rng(1)
     trees = []
+    # Real tree tops from the LiDAR canopy where it was flown; the scatter below only fills the rest.
+    pts = lidar.point_grids(area)
+    covered = np.zeros_like(blocked) if pts is None else pts["covered"][r0:r1, c0:c1]
+    if pts is not None:
+        no_trunk = _dilate(np.isin(surf, [M[n] for n in ("asphalt", "water", "building_floor", "pitch", "rail", "dirt_path", "playground", "gravel", "sand")]) | (ids > 0), 1)
+        found = lidar.find_trees(pts, full_elev)
+        found[:, 0] -= c0
+        found[:, 1] -= r0
+        cx, cy = found[:, 0].astype(int), found[:, 1].astype(int)
+        inside = (cx >= 0) & (cy >= 0) & (cx < W) & (cy < H)
+        found, cx, cy = found[inside], cx[inside], cy[inside]
+        ok = ~no_trunk[cy, cx] & (nprng.random(len(found)) < np.where(detail.at_cells(cx, cy), 1.0, FAR_TREE_KEEP))
+        trees += [[round(float(x), 2), round(float(y), 2), round(float(r), 2), round(float(h), 1)] for x, y, r, h in found[ok]]
+        print(f"LiDAR trees: {int(ok.sum())} of {len(found)} tree tops")
+    blocked |= covered
     for name, dens in TREE_DENSITY.items():
         cand = np.argwhere((surf == M[name]) & ~blocked)
         if len(cand) == 0:

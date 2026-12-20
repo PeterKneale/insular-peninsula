@@ -4,7 +4,6 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] LiDAR tree heights and positions from the point cloud vegetation
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
 ## Later (from docs/building-realism-plan.md)
@@ -14,6 +13,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] LiDAR trees: 30,000 real tree tops from the point cloud canopy, each with its measured height (median 10 m) and crown size; trunks kept off roads, tracks and playgrounds
 - [x] Four toy cars join the lineup: Brick Buggy and Brick Tow Truck (studs, chunky wheels, bricks fly off in a crash), Flame Rod and Shark Wedge (shiny die-cast paint, flames, big back wheels)
 - [x] Car names: Nan's Zippy Hatch, Mum's Taxi, Dad's Tesla, Uncle's Ute and The Plumber's Van
 - [x] Explore mode: free driving with no countdown, checkpoints or finish; reset drops you on the nearest road (X or M on the home screen)
