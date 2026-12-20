@@ -1,7 +1,7 @@
 // Headless checks of the race rules on the real map data: node test/sim.test.mjs
 import { readFileSync } from 'node:fs';
 import { CFG } from '../src/config.js';
-import { Ground, Race, fwd } from '../src/sim.js';
+import { FENCE, Ground, Race, fwd } from '../src/sim.js';
 import { TRAFFIC } from '../src/traffic.js';
 
 const dir = new URL('../../../data/gamedata/manly_vale/', import.meta.url);
@@ -184,6 +184,36 @@ const aimAt = (car, t, back) => {
   check('a fallen tree no longer blocks', ground.solid[t.cell] === 0);
   race.reset();
   check('a new race stands the trees back up', !t.fallen && ground.solid[t.cell] === 2);
+}
+
+{
+  // A fence panel with open ground in front of it, driven into square-on.
+  const race = fresh(), car = race.cars[0];
+  let target = null;
+  for (const [i, p] of race.fences.entries()) {
+    const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), mx = (p.a[0] + p.b[0]) / 2, mz = (p.a[1] + p.b[1]) / 2;
+    if (p.cells.length < 2 || L < 2) continue;
+    for (const side of [1, -1]) {
+      const nx = -(p.b[1] - p.a[1]) / L * side, nz = (p.b[0] - p.a[0]) / L * side;
+      let clear = true;
+      for (let d = 1.5; d <= 14 && clear; d += 0.5) for (const o of [-1.2, 0, 1.2]) clear &&= !ground.blocked(mx + nx * d + nz * o, mz + nz * d - nx * o);
+      for (let d = 1.5; d <= 8 && clear; d += 0.5) clear &&= !ground.blocked(mx - nx * d, mz - nz * d);
+      if (clear) { target = { i, p, mx, mz, nx, nz }; break; }
+    }
+    if (target) break;
+  }
+  check('there is a fence to smash', !!target, `${race.fences.length} panels`);
+  if (target) {
+    const { i, p, mx, mz, nx, nz } = target, h = Math.atan2(-nx, nz);
+    car.place(mx + nx * 10, mz + nz * 10, h);
+    car.vx = fwd(h)[0] * 12; car.vz = fwd(h)[1] * 12;
+    const ev = run(race, [{ throttle: 1 }, {}], 1.5);
+    const past = (car.x - mx) * nx + (car.z - mz) * nz;
+    check('driving into a fence knocks the panel down', p.broken && ev.some(e => e.type === 'fencebreak' && e.panel === i) && p.cells.every(c => ground.solid[c] === 0));
+    check('the car carries on through the fence', past < -2 && car.speed > 4, `${past.toFixed(1)} m past, ${car.speed.toFixed(1)} m/s, health ${car.health.toFixed(0)}`);
+    race.reset();
+    check('a new race puts the fences back', !p.broken && p.cells.every(c => ground.solid[c] === FENCE));
+  }
 }
 
 {

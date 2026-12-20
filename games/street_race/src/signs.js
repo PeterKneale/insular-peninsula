@@ -24,7 +24,6 @@ export function buildSigns(scene3, data, ground) {
     if (s.facing !== undefined && s.facing !== null) g.rotation.y = -(s.facing + Math.PI);
     group.add(g);
   }
-  for (const f of data.fences || []) group.add(fence(f, ground));
   for (const d of data.dam_walls || []) group.add(damWall(d, grey));
   for (const p of data.props || []) {
     const g = p.kind === 'bbq' ? parkBbq(smoke) : p.kind === 'picnic_table' ? picnicTable() : p.kind === 'shelter' ? shelter() : null;
@@ -574,57 +573,6 @@ function cafe(s, smoke) {
   easel.position.set(1.9, 0.5, bz + 0.9);
   easel.rotation.x = -0.18;
   g.add(easel);
-  return g;
-}
-
-// Steel palisade school fence with an open double gate swung inward.
-function fence(f, ground) {
-  const g = new THREE.Group(), h = f.height, green = new THREE.MeshLambertMaterial({ color: f.kind === 'playground_fence' ? 0x23272b : 0x2e4a36 });
-  const spots = [];
-  const bar = (x0, z0, x1, z1, y, t = 0.05) => {
-    const L = Math.hypot(x1 - x0, z1 - z0), m = new THREE.Mesh(new THREE.BoxGeometry(t, t, L), green);
-    m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
-    m.rotation.y = Math.atan2(x1 - x0, z1 - z0);
-    return m;
-  };
-  for (const [[x0, z0], [x1, z1]] of f.runs) {
-    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 0.13));
-    for (let k = 0; k <= n; k++) spots.push([x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n, k % 18 === 0 || k === n]);
-    // Rails follow the ground in short pieces.
-    const seg = Math.max(1, Math.round(L / 3));
-    for (let k = 0; k < seg; k++) {
-      const ax = x0 + (x1 - x0) * k / seg, az = z0 + (z1 - z0) * k / seg, bx = x0 + (x1 - x0) * (k + 1) / seg, bz = z0 + (z1 - z0) * (k + 1) / seg;
-      const y = (ground.heightAt(ax, az) + ground.heightAt(bx, bz)) / 2;
-      g.add(bar(ax, az, bx, bz, y + 0.18), bar(ax, az, bx, bz, y + h - 0.12));
-    }
-  }
-  const picket = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, h, 0.03), green, spots.length);
-  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(0.09, h + 0.1, 0.09), green, spots.filter(s => s[2]).length);
-  const m = new THREE.Matrix4();
-  let posts = 0;
-  spots.forEach(([x, z, isPost], i) => {
-    const y = ground.heightAt(x, z);
-    picket.setMatrixAt(i, m.makeTranslation(x, y + h / 2, z));
-    if (isPost) post.setMatrixAt(posts++, m.makeTranslation(x, y + (h + 0.1) / 2, z));
-  });
-  g.add(picket, post);
-
-  const { x, z, along: [ux, uz], inward: [nx, nz], width } = f.gate, leaf = width / 2;
-  for (const s of [-1, 1]) {
-    const hx = x + ux * s * leaf, hz = z + uz * s * leaf, y = ground.heightAt(hx, hz);
-    const gp = new THREE.Mesh(new THREE.BoxGeometry(0.14, h + 0.3, 0.14), green);
-    gp.position.set(hx, y + (h + 0.3) / 2, hz);
-    g.add(gp);
-    // Each leaf swings 80 degrees inward about its hinge post.
-    const a = 80 * Math.PI / 180, dx = -ux * s * Math.cos(a) + nx * Math.sin(a), dz = -uz * s * Math.cos(a) + nz * Math.sin(a);
-    const ex = hx + dx * leaf, ez = hz + dz * leaf;
-    g.add(bar(hx, hz, ex, ez, y + 0.2), bar(hx, hz, ex, ez, y + h - 0.1));
-    for (let k = 1; k <= 14; k++) {
-      const t = k / 15, p = new THREE.Mesh(new THREE.BoxGeometry(0.03, h - 0.1, 0.03), green);
-      p.position.set(hx + dx * leaf * t, y + h / 2, hz + dz * leaf * t);
-      g.add(p);
-    }
-  }
   return g;
 }
 

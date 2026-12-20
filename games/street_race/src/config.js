@@ -33,6 +33,9 @@ export const CFG = {
   treeThreshold: 1.5,
   treeCarDamage: 0.5, // fraction of wall damage the car takes when the tree gives way
   treeCarryOn: 0.6, // speed kept when ploughing through a falling tree
+  fenceThreshold: 2, // m/s of impact that knocks a fence panel down
+  fenceCarDamage: 0.15,
+  fenceCarryOn: 0.85,
   damageSpeedFloor: 0.6, // top speed fraction at zero health
 
   boostTime: 2, // seconds of boost per charge

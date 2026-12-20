@@ -815,6 +815,7 @@ export class Particles {
     const look = {
       smoke: [0x555555, 2.2, 0.7, 1.4], fire: [0xff7a1a, 0.9, 1.0, 2.6], spark: [0xffe066, 0.8, 0.45, 4],
       dust: [0xb8a88a, 1.6, 0.5, 0.8], leaf: [0x4f7a2a, 1.4, 0.9, 0.3], bbq: [0xe2e2e2, 2.6, 0.3, 1.6],
+      splinter: [0x8a6a48, 1.1, 0.95, 0.2],
     }[kind];
     p.s.material.color.setHex(look[0]);
     p.s.material.blending = kind === 'fire' || kind === 'spark' ? THREE.AdditiveBlending : THREE.NormalBlending;
@@ -824,6 +825,7 @@ export class Particles {
     p.alpha = look[2];
     p.v = kind === 'leaf'
       ? [(Math.random() - 0.5) * 4, -0.8 - Math.random() * 1.2, (Math.random() - 0.5) * 4]
+      : kind === 'splinter' ? [(Math.random() - 0.5) * 6, 1 + Math.random() * 2, (Math.random() - 0.5) * 6]
       : [(Math.random() - 0.5) * 2, kind === 'spark' ? 3 + Math.random() * 3 : 1.5 + Math.random(), (Math.random() - 0.5) * 2];
     p.s.visible = true;
   }

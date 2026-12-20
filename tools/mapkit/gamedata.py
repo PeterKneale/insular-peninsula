@@ -29,6 +29,7 @@ MARKED_ROADS = {"primary", "secondary", "tertiary", "residential", "unclassified
 CRISP_ROADS = MARKED_ROADS | {"service", "living_street"}
 VERGE_M = 1.6  # grass between kerb and footpath
 FOOTPATH_M = 1.3
+FENCE = 5  # solid cell value for fence panels cars can smash
 
 
 def _pick(seed: str, options: list[str]) -> str:
@@ -274,6 +275,7 @@ def export(area: Area, public: bool = False) -> Path:
     playgrounds = _playgrounds(area, c0, r0, surf, solid, M)
     dam_walls = _dam_walls(area, c0, r0, height, surf, solid, M)
     fences += [pg["fence"] for pg in playgrounds if pg.get("fence")]
+    fences += _osm_fences(world, c0, r0, surf, solid, ids, M)
     props = _props(json.loads((world / "features.json").read_text()), c0, r0, surf, solid, M)
     signs += _shop_signs(world, roads, c0, r0, W, H)
     signs += _osm_shops(area, world, roads, c0, r0, W, H, signs)
@@ -602,10 +604,10 @@ def _playgrounds(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
             for r in runs:
                 for x, z in _densify(r, 0.5):
                     if 0 <= x < W and 0 <= z < H and solid[int(z), int(x)] == 0 and surf[int(z), int(x)] != M["asphalt"]:
-                        solid[int(z), int(x)] = 3
+                        solid[int(z), int(x)] = FENCE
             for k in np.arange(-gw / 2 + 0.2, gw / 2 - 0.1, 0.25):
                 x, z = gate["x"] + gate["along"][0] * k, gate["z"] + gate["along"][1] * k
-                if 0 <= x < W and 0 <= z < H and solid[int(z), int(x)] == 3:
+                if 0 <= x < W and 0 <= z < H and solid[int(z), int(x)] == FENCE:
                     solid[int(z), int(x)] = 0
             item["fence"] = {"kind": "playground_fence", "height": cfg.get("fence_height", 1.2), "runs": runs, "gate": gate}
         out.append(item)
@@ -1226,6 +1228,36 @@ def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
     return out
 
 
+def _osm_fences(world: Path, c0: int, r0: int, surf, solid, ids, M) -> list[dict]:
+    """Timber fences along OSM fence lines, broken where they would cross a road, building or other solid."""
+    H, W = surf.shape
+    out = []
+    for b in json.loads((world / "barriers.json").read_text()):
+        if b["kind"] != "fence":
+            continue
+        runs = []
+        for (ax, az), (bx, bz) in zip(b["points"], b["points"][1:]):
+            ax, az, bx, bz = ax - c0, az - r0, bx - c0, bz - r0
+            L = math.hypot(bx - ax, bz - az)
+            run = []
+            for t in [*np.arange(0, L, 0.5), L]:
+                x, z = ax + (bx - ax) * t / max(L, 1e-6), az + (bz - az) * t / max(L, 1e-6)
+                good = 0 <= x < W and 0 <= z < H and surf[int(z), int(x)] != M["asphalt"] and ids[int(z), int(x)] == 0 and solid[int(z), int(x)] in (0, FENCE)
+                if good:
+                    run.append((x, z))
+                if (not good or t == L) and len(run) >= 4:
+                    runs.append([[round(v, 2) for v in run[0]], [round(v, 2) for v in run[-1]]])
+                if not good:
+                    run = []
+        for r in runs:
+            for x, z in _densify(r, 0.5):
+                if solid[int(z), int(x)] == 0:
+                    solid[int(z), int(x)] = FENCE
+        if runs:
+            out.append({"kind": "timber_fence", "height": 1.5, "runs": runs})
+    return out
+
+
 def _fences(area: Area, c0: int, r0: int, signs: list[dict], surf, solid, ids, M) -> list[dict]:
     """Fences along the side of an OSM area that faces a sign, with an open gate at the middle; marks them solid."""
     path = ROOT / "landmarks.toml"
@@ -1279,7 +1311,7 @@ def _fences(area: Area, c0: int, r0: int, signs: list[dict], surf, solid, ids, M
             for s in r:
                 x, y = pts(s)
                 if solid[int(y), int(x)] == 0:
-                    solid[int(y), int(x)] = 3
+                    solid[int(y), int(x)] = FENCE
         gx, gy = pts(mid)
         out.append({"kind": fs["kind"], "height": fs.get("height", 1.8), "runs": [[pts(r[0]), pts(r[-1])] for r in runs],
                     "gate": {"x": gx, "z": gy, "along": [round(ux, 4), round(uy, 4)], "inward": [round(nx, 4), round(ny, 4)], "width": gw}})

@@ -14,7 +14,7 @@ const SEATS = 4;
 
 const loading = document.getElementById('loading');
 const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin'];
-const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js', 'playground.js'];
+const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js', 'playground.js', 'fences.js'];
 
 async function loadData() {
   const get = async f => {
@@ -63,6 +63,7 @@ let courseRoot = null;
 let scene3d = null;
 let streets = null;
 let treeView = null;
+let fences = null;
 let critters = null;
 let playgrounds = null;
 let smokeSources = [];
@@ -110,7 +111,7 @@ const cameras = PLAYER_LAYERS.map(layer => {
 // Rebuilds every world mesh from the current data with freshly imported visual modules.
 async function buildVisuals(version) {
   const q = version ? `?v=${version}` : '';
-  const [s3, sg, cr, pp, pg] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
+  const [s3, sg, cr, pp, pg, fz] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
   const world = s3.buildWorld(root, data, ground, tiles);
   courseRoot = new THREE.Group();
@@ -121,6 +122,7 @@ async function buildVisuals(version) {
   const wildlife = new cr.Critters(root, data, ground);
   const walkers = new pp.People(root, data, ground);
   const play = new pg.Playgrounds(root, data, ground);
+  const fenceView = new fz.Fences(root, data, ground);
   if (worldRoot) {
     scene3.remove(worldRoot);
     disposeTree(worldRoot, new Set(tiles.map(t => t.tex)));
@@ -136,6 +138,8 @@ async function buildVisuals(version) {
   smokeSources = signs?.smoke || [];
   people = walkers;
   playgrounds = play;
+  fences = fenceView;
+  race.fences?.forEach((p, i) => { if (p.broken) fences.lieFlat(i); });
   for (const [i, [dx, dz]] of fallDirs) treeView?.fell(i, dx, dz);
   renderer.shadowMap.needsUpdate = true;
 }
@@ -193,6 +197,7 @@ async function watchWorld() {
         ({ data, ground, tiles, mini } = next);
         race.ground = ground;
         race.setTrees(data.trees || []);
+        race.setFences(data.fences || []);
         fallDirs.clear();
         await buildVisuals(Date.now());
         for (const t of oldTiles) t.tex.dispose();
@@ -338,6 +343,7 @@ function frame(now) {
     renderer.shadowMap.needsUpdate = true;
   }
   playgrounds?.update(paused ? 0 : dt);
+  if (fences?.update(paused ? 0 : dt)) renderer.shadowMap.needsUpdate = true;
   particles.update(paused ? 0 : dt);
   render(dt);
   race.cars.forEach((car, i) => updateHud(i, car, inputs[i]));
@@ -409,6 +415,7 @@ function restart() {
   race.reset(lineup.map(seat => CARS[picks[seat]].id));
   skids.clear();
   treeView?.reset();
+  fences?.reset();
   fallDirs.clear();
   renderer.shadowMap.needsUpdate = true;
   paused = false;
@@ -496,6 +503,13 @@ function handleEvents(events) {
       } else {
         treeView?.hit(e.tree, dx, dz, e.impact, e.health);
       }
+    } else if (e.type === 'fencebreak') {
+      const p = race.fences[e.panel], x = (p.a[0] + p.b[0]) / 2, z = (p.a[1] + p.b[1]) / 2, y = ground.heightAt(x, z);
+      const seat = e.car < 100 ? e.car : nearestSeat(x, z);
+      fences?.smash(e.panel, e.dx, e.dz, e.impact);
+      for (let k = 0; k < 14; k++) particles.emit(x, y + 0.4 + Math.random(), z, k % 3 ? 'splinter' : 'dust');
+      sound.crash(seat, Math.min(10, 3 + e.impact * 0.4));
+      if (e.car < 100) rumble(e.car, Math.min(0.6, e.impact / 20), 140);
     } else if (e.type === 'kerb') {
       sound.tone(e.car, 70, 0.1, 'square', 0.2);
     } else if (e.type === 'land') {

@@ -5,6 +5,21 @@ import { NPC_WRECK_TIME, RoadGraph, TRAFFIC, driveNpc, spawnTraffic } from './tr
 // Heading h: 0 faces north (-z), increasing clockwise. Forward is (sin h, -cos h).
 export const fwd = h => [Math.sin(h), -Math.cos(h)];
 export const right = h => [Math.cos(h), Math.sin(h)];
+export const FENCE = 5;
+
+// Fence runs cut into panels about 2.4 m long; the renderer cuts them the same way.
+export function fencePanels(fences) {
+  const out = [];
+  fences.forEach((f, fence) => {
+    for (const [[x0, z0], [x1, z1]] of f.runs) {
+      const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 2.4));
+      for (let k = 0; k < n; k++) {
+        out.push({ fence, a: [x0 + (x1 - x0) * k / n, z0 + (z1 - z0) * k / n], b: [x0 + (x1 - x0) * (k + 1) / n, z0 + (z1 - z0) * (k + 1) / n] });
+      }
+    }
+  });
+  return out;
+}
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Ground {
@@ -157,6 +172,7 @@ export class Race {
     this.graph.stops = this.graph.servedStops(scene.bus_stops || []);
     this.graph.lineStops = Object.fromEntries(TRAFFIC.lines.map(l => [l.type, this.graph.servedStops(scene.bus_lines?.find(b => b.ref === l.ref)?.stops || [])]));
     this.setTrees(scene.trees || []);
+    this.setFences(scene.fences || []);
     this.setTrack(0);
   }
 
@@ -181,6 +197,31 @@ export class Race {
     });
     this.treeAt = new Map();
     this.trees.forEach((t, i) => { if (g.solid[t.cell] === 2) this.treeAt.set(t.cell, i); });
+  }
+
+  setFences(list) {
+    const g = this.ground;
+    this.fences = fencePanels(list).map(p => ({ ...p, cells: [], broken: false }));
+    this.fenceAt = new Map();
+    this.fences.forEach((p, i) => {
+      const n = Math.ceil(Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) / 0.25);
+      for (let k = 0; k <= n; k++) {
+        const x = p.a[0] + (p.b[0] - p.a[0]) * k / n, z = p.a[1] + (p.b[1] - p.a[1]) * k / n;
+        if (!g.inside(x, z)) continue;
+        const cell = Math.floor(z) * g.W + Math.floor(x);
+        if (g.solid[cell] === FENCE && !this.fenceAt.has(cell)) {
+          this.fenceAt.set(cell, i);
+          p.cells.push(cell);
+        }
+      }
+    });
+  }
+
+  restoreFences() {
+    for (const p of this.fences) {
+      p.broken = false;
+      for (const c of p.cells) this.ground.solid[c] = FENCE;
+    }
   }
 
   restoreTrees() {
@@ -208,6 +249,7 @@ export class Race {
     this.overAt = null;
     this.events = [];
     if (this.trees) this.restoreTrees();
+    if (this.fences) this.restoreFences();
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const special = ['bus', 'firetruck', ...(this.police ? ['police', 'police'] : [])];
@@ -591,14 +633,15 @@ export class Race {
     }
     const n = [ox / len, oz / len];
     const vn = car.vx * n[0] + car.vz * n[1];
-    if (vn < 0 && this.hitTrees(car, hits, -vn)) {
-      // Every tree in the way gave way: plough on through.
-      const impact = -vn;
-      car.vx *= CFG.treeCarryOn;
-      car.vz *= CFG.treeCarryOn;
+    const gave = vn < 0 && this.hitBreakables(car, hits, -vn);
+    if (gave) {
+      // Everything in the way gave way: plough on through.
+      const impact = -vn, tree = gave === 'tree';
+      car.vx *= tree ? CFG.treeCarryOn : CFG.fenceCarryOn;
+      car.vz *= tree ? CFG.treeCarryOn : CFG.fenceCarryOn;
       car.x = nx;
       car.z = nz;
-      if (impact > CFG.wallThreshold) this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage * CFG.treeCarDamage, 'tree');
+      if (impact > CFG.wallThreshold) this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage * (tree ? CFG.treeCarDamage : CFG.fenceCarDamage), gave);
       this.events.push({ type: 'crash', car: car.id, impact: impact * 0.6, npc: !!car.npc });
       return;
     }
@@ -620,17 +663,30 @@ export class Race {
     }
   }
 
-  // Damages the trees among the hit cells; true when the hits were only trees and all of them fell.
-  hitTrees(car, hits, impact) {
-    const W = this.ground.W, hitTrees = new Set();
+  // Damages the trees and fence panels among the hit cells; 'tree' or 'fence' when all of them gave way, else false.
+  hitBreakables(car, hits, impact) {
+    const W = this.ground.W, hitTrees = new Set(), hitFences = new Set();
     let other = false;
     for (const [px, pz] of hits) {
-      const i = this.treeAt.get(Math.floor(pz) * W + Math.floor(px));
-      if (i === undefined || this.trees[i].fallen) other = true;
-      else hitTrees.add(i);
+      const cell = Math.floor(pz) * W + Math.floor(px), i = this.treeAt.get(cell), f = this.fenceAt?.get(cell);
+      if (i !== undefined && !this.trees[i].fallen) hitTrees.add(i);
+      else if (f !== undefined && !this.fences[f].broken) hitFences.add(f);
+      else other = true;
     }
-    if (!hitTrees.size || impact <= CFG.treeThreshold) return false;
-    let allFell = true;
+    if (!hitTrees.size && !hitFences.size) return false;
+    const s = Math.hypot(car.vx, car.vz) || 1;
+    let allFell = !other;
+    for (const f of hitFences) {
+      if (impact <= CFG.fenceThreshold) {
+        allFell = false;
+        continue;
+      }
+      const p = this.fences[f];
+      p.broken = true;
+      for (const c of p.cells) this.ground.solid[c] = 0;
+      this.events.push({ type: 'fencebreak', panel: f, car: car.id, impact, dx: car.vx / s, dz: car.vz / s });
+    }
+    if (hitTrees.size && impact <= CFG.treeThreshold) return false;
     for (const i of hitTrees) {
       const t = this.trees[i];
       t.health = Math.max(0, t.health - impact * CFG.treeDamage);
@@ -641,10 +697,9 @@ export class Race {
       }
       t.fallen = true;
       this.ground.solid[t.cell] = 0;
-      const s = Math.hypot(car.vx, car.vz) || 1;
       this.events.push({ type: 'treefall', tree: i, car: car.id, impact, dx: car.vx / s, dz: car.vz / s });
     }
-    return allFell && !other;
+    return allFell && (hitTrees.size ? 'tree' : 'fence');
   }
 
   bump(a, b) {
