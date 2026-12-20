@@ -4,7 +4,6 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] Better car horns: a proper two-tone car horn, deeper for the bus, fire truck and bin truck
 - [ ] Bin trucks: drive the streets, stop at the kerb and lift wheelie bins with an arm
 - [ ] LiDAR tree heights and positions from the point cloud vegetation
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
@@ -16,6 +15,7 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Better horns: hold to honk, a two-tone horn per car, air horns on the buses and fire truck, and traffic toots when you hold it up or come at it head-on
 - [x] Destructible fences: panels break when hit above 2 m/s and go flying; 2.6 km of timber fences added from OpenStreetMap
 - [x] LiDAR buildings: real roof and eave heights for 7255 mapped buildings, and 4520 buildings no map had, traced from roof points
 - [x] LiDAR ground: NSW 1 m DEM (2020 survey, 2013 to fill) with straight bridge decks and humps under overpasses

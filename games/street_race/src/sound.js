@@ -1,5 +1,11 @@
 // Synthesised engine, crash, horn and countdown sounds; player 1 on the left speaker, player 2 on the right.
 const PAN = [-0.7, 0.7, -0.7, 0.7];
+const AIR = { notes: [185, 233], air: true };
+const HORNS = {
+  hatch: { notes: [460, 580] }, sedan: { notes: [405, 510] }, sports: { notes: [520, 655] },
+  ute: { notes: [350, 440] }, van: { notes: [330, 415] }, police: { notes: [420, 530] },
+  bus: AIR, bline: AIR, firetruck: { notes: [165, 208], air: true }, bintruck: { notes: [175, 220], air: true },
+};
 
 export class Sound {
   constructor() {
@@ -161,9 +167,70 @@ export class Sound {
     setTimeout(() => this.tone(i, 520, 0.09, 'square', 0.05), 90);
   }
 
-  horn(i) {
-    this.tone(i, 392, 0.4, 'square', 0.12);
-    this.tone(i, 494, 0.4, 'square', 0.1);
+  // Two notes a third apart, clipped and filtered so they buzz like a horn diaphragm; trucks get a breathy air horn.
+  hornVoice(dest, kind, level) {
+    const c = this.ctx, h = HORNS[kind] || HORNS.sedan, t = c.currentTime;
+    const out = c.createGain(), shape = c.createWaveShaper(), body = c.createBiquadFilter(), bite = c.createBiquadFilter();
+    if (!this.clip) {
+      this.clip = new Float32Array(1024);
+      for (let k = 0; k < 1024; k++) this.clip[k] = Math.tanh(3 * (k / 511.5 - 1));
+    }
+    shape.curve = this.clip;
+    body.type = 'lowpass';
+    body.frequency.value = h.air ? 2400 : 3600;
+    bite.type = 'peaking';
+    bite.frequency.value = h.air ? 900 : 2200;
+    bite.Q.value = 1.2;
+    bite.gain.value = 9;
+    const oscs = h.notes.map((f, n) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = h.air ? 'sawtooth' : 'square';
+      o.frequency.value = f;
+      o.detune.value = n ? 6 : -4;
+      g.gain.value = 0.45;
+      o.connect(g).connect(shape);
+      o.start(t);
+      return o;
+    });
+    if (h.air) {
+      const wob = c.createOscillator(), wg = c.createGain();
+      wob.frequency.value = 5.5;
+      wg.gain.value = 3;
+      wob.connect(wg);
+      oscs.forEach(o => wg.connect(o.frequency));
+      wob.start(t);
+      oscs.push(wob);
+    }
+    shape.connect(bite).connect(body).connect(out).connect(dest);
+    out.gain.setValueAtTime(0, t);
+    out.gain.linearRampToValueAtTime(level, t + (h.air ? 0.07 : 0.012));
+    return { out, oscs, start: t, air: h.air };
+  }
+
+  hornOff(v, at = this.ctx.currentTime) {
+    const end = Math.max(at, v.start + 0.12), fall = v.air ? 0.18 : 0.05;
+    v.out.gain.setValueAtTime(v.out.gain.value, end);
+    v.out.gain.linearRampToValueAtTime(0, end + fall);
+    if (v.air) v.oscs.forEach(o => o.frequency?.linearRampToValueAtTime(o.frequency.value * 0.94, end + fall));
+    v.oscs.forEach(o => o.stop(end + fall + 0.02));
+  }
+
+  // A player's horn sounds for as long as the button is held.
+  hornHold(i, on, kind) {
+    this.horns ||= [];
+    if (on && !this.horns[i]) this.horns[i] = this.hornVoice(this.pans[i], kind, 0.16);
+    else if (!on && this.horns[i]) {
+      this.hornOff(this.horns[i]);
+      this.horns[i] = null;
+    }
+  }
+
+  // A toot from traffic, quieter the further it is from the listener.
+  honk(i, kind, seconds, distance) {
+    const level = 0.16 * Math.max(0, 1 - distance / 140);
+    if (level < 0.01) return;
+    const v = this.hornVoice(this.pans[i], kind, level);
+    this.hornOff(v, this.ctx.currentTime + seconds);
   }
 
   beep(go) {

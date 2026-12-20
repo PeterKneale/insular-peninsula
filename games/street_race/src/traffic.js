@@ -39,6 +39,7 @@ export const TRAFFIC = {
   brake: 7,
   turnRate: 1.4, // rad/s at walking pace, less at speed
   gap: 7, // metres kept to the car ahead
+  honkAfter: 1.2, // seconds held up by a player before tooting
   lookAhead: 28,
   knockTime: 1.6,
   roam: 450, // metres from the race route before traffic heads back toward it
@@ -403,15 +404,24 @@ export function driveNpc(npc, graph, others, dt, rnd, blocked) {
   let want = Math.min(cruise, Math.sqrt(bendSpeed ** 2 + 2 * TRAFFIC.brake * 0.6 * Math.max(0, len - npc.s)));
   if (offLane > 1) want = Math.min(want, 4);
 
-  // Keep a gap to anything ahead in the lane.
+  // Keep a gap to anything ahead in the lane; toot at a player holding us up or coming straight at us.
   const [fx, fz] = fwd(npc.heading);
+  let heldUp = false, headOn = false;
   for (const o of others) {
     const rx = o.x - npc.x, rz = o.z - npc.z;
     const ahead = rx * fx + rz * fz, side = Math.abs(rx * fz - rz * fx);
     if (ahead > 0 && ahead < TRAFFIC.lookAhead && side < 2.6) {
       const free = ahead - ((npc.spec.length || CFG.carLength) + (o.spec?.length || CFG.carLength)) / 2 - TRAFFIC.gap * 0.5;
       want = Math.min(want, free > 0.5 ? Math.sqrt(2 * TRAFFIC.brake * 0.5 * free) : 0);
+      if (!o.npc && free < 3) heldUp = true;
+      if (!o.npc && ahead < 35 && -(o.vx * fx + o.vz * fz) > 6) headOn = true;
     }
+  }
+  npc.waited = heldUp && npc.speed < 1 ? (npc.waited || 0) + dt : 0;
+  npc.hornCool = Math.max(0, (npc.hornCool || 0) - dt);
+  if (!npc.hornCool && (npc.waited > TRAFFIC.honkAfter || headOn)) {
+    npc.honk = headOn ? 0.9 : 0.35 + rnd() * 0.4;
+    npc.hornCool = 4 + rnd() * 4;
   }
   if (npc.hold > 0) {
     npc.hold -= dt;

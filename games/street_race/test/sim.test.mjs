@@ -187,6 +187,21 @@ const aimAt = (car, t, back) => {
 }
 
 {
+  // Park in front of traffic and wait: it toots once.
+  const race = new Race(scene, ground, { traffic: 8 });
+  race.clock = 0; race.state = 'racing';
+  run(race, [{}, {}], 5);
+  const car = race.cars[0];
+  const left = c => { const [tx, tz] = race.graph.joint(c.edge, c.next); return Math.hypot(tx - c.x, tz - c.z); };
+  const n = race.npcs.filter(c => c.wrecked <= 0 && !c.spec.length).sort((a, b) => left(b) - left(a))[0];
+  const [fx, fz] = fwd(n.heading), ahead = Math.min(25, left(n) - 4);
+  car.place(n.x + fx * ahead, n.z + fz * ahead, n.heading);
+  car.frozen = 99;
+  const honks = run(race, [{}, {}], 7).filter(e => e.type === 'honk' && e.car === n.id);
+  check('traffic held up by a player toots its horn, once', honks.length === 1, `${honks.length} honks`);
+}
+
+{
   // A fence panel with open ground in front of it, driven into square-on.
   const race = fresh(), car = race.cars[0];
   let target = null;

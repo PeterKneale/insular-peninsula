@@ -87,7 +87,7 @@ const merge = list => list.reduce((a, b) => {
   const s = { ...a, name: a.name || b.name };
   for (const k of ['throttle', 'brake']) s[k] = Math.max(a[k], b[k]);
   s.steer = a.steer || b.steer;
-  for (const k of ['handbrake', 'boost', 'reset', 'horn', 'start', 'view', 'a']) s[k] = a[k] || b[k];
+  for (const k of ['handbrake', 'boost', 'reset', 'horn', 'hornHeld', 'start', 'view', 'a']) s[k] = a[k] || b[k];
   return s;
 });
 
@@ -296,7 +296,7 @@ function frame(now) {
       acc -= step;
     }
   }
-  inputs.forEach((s, i) => { if (s.horn) sound.horn(i); });
+  inputs.forEach((s, i) => sound.hornHold(i, !!s.hornHeld && !paused, race.cars[i]?.spec.id));
   if (!selecting) countdownBeeps();
 
   race.cars.forEach((car, i) => {
@@ -510,6 +510,9 @@ function handleEvents(events) {
       for (let k = 0; k < 14; k++) particles.emit(x, y + 0.4 + Math.random(), z, k % 3 ? 'splinter' : 'dust');
       sound.crash(seat, Math.min(10, 3 + e.impact * 0.4));
       if (e.car < 100) rumble(e.car, Math.min(0.6, e.impact / 20), 140);
+    } else if (e.type === 'honk') {
+      const n = carById(e.car), seat = nearestSeat(n.x, n.z), me = race.cars[seat];
+      sound.honk(seat, e.kind, e.seconds, Math.hypot(me.x - n.x, me.z - n.z));
     } else if (e.type === 'kerb') {
       sound.tone(e.car, 70, 0.1, 'square', 0.2);
     } else if (e.type === 'land') {

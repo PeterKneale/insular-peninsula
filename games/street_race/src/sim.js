@@ -291,6 +291,10 @@ export class Race {
         continue;
       }
       const hit = driveNpc(n, this.graph, all.filter(o => o !== n), dt, this.rnd, blocked);
+      if (n.honk) {
+        this.events.push({ type: 'honk', car: n.id, kind: n.spec.id, seconds: n.honk });
+        n.honk = 0;
+      }
       if (n.gone) {
         this.replaceNpc(n);
         continue;
