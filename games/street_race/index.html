@@ -6,14 +6,10 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 15px system-ui, sans-serif; color: #fff; user-select: none; }
   canvas#view { display: block; }
-  .half { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; }
-  .half.p0 { left: 0; } .half.p1 { right: 0; }
-  .solo .half.p0 { width: 100%; } .solo .half.p1, .solo .divider { display: none; }
-  .quad .stats, .quad .mini, .quad .select, .quad .place, .quad .flash, .quad .wanted { zoom: 0.72; }
-  .quad .divider { display: block; }
-  .hdivider { display: none; position: absolute; top: 50%; left: 0; right: 0; height: 3px; margin-top: -1px; background: #111; z-index: 2; }
-  .quad .hdivider { display: block; }
-  .divider { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #111; }
+  .half { position: absolute; pointer-events: none; overflow: hidden; }
+  .small .stats, .small .mini, .small .select, .small .place, .small .flash, .small .wanted, .small .cop { zoom: 0.72; }
+  .tiny .keys, .tiny .stat, .tiny .select .blurb, .tiny .mini { display: none; }
+  .explore .arrow, .explore .dist, .explore .cp, .explore .place { display: none; }
   .tag { position: absolute; top: 12px; left: 14px; font-weight: 800; font-size: 18px; text-shadow: 0 1px 3px #000; }
   .place { position: absolute; top: 8px; right: 16px; font-weight: 900; font-size: 44px; text-shadow: 0 2px 6px #000; }
   .stats { position: absolute; left: 14px; bottom: 14px; text-shadow: 0 1px 3px #000; }
@@ -40,6 +36,9 @@
   .stat span { width: 90px; }
   .stat > div { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; }
   .stat > div > div { height: 100%; background: #ffd84a; }
+  .keys { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 3px 6px; align-items: center; font-size: 12px; margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,.2); }
+  .keys b { justify-self: end; background: rgba(255,255,255,.92); color: #111; border-radius: 4px; padding: 1px 5px; font-size: 11px; white-space: nowrap; text-shadow: none; }
+  .keys .dev { grid-column: 1 / -1; text-align: center; font-weight: 800; font-size: 13px; }
   .ready { margin-top: 10px; text-align: center; font-weight: 800; font-size: 14px; opacity: .9; }
   .ready.yes { color: #7dff8a; font-size: 18px; }
   .arrow { position: absolute; top: 64px; left: 50%; width: 0; height: 0; margin-left: -18px;
@@ -54,16 +53,35 @@
   .cop { position: absolute; top: 176px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 6px 12px; border-radius: 10px; background: rgba(15,35,90,.85);
          border: 2px solid #9cc3ff; font-weight: 800; font-size: 16px; text-align: center; opacity: 0; transition: opacity .3s; }
   .cop::before { content: attr(data-who) ': '; color: #9cc3ff; }
-  .quad .cop { zoom: 0.72; }
   .street { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-weight: 800; font-size: 17px; letter-spacing: .5px; text-shadow: 0 1px 3px #000; }
   #toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .4s; pointer-events: none; z-index: 5; }
   .who { position: absolute; top: 40px; left: 14px; font-size: 12px; opacity: .8; text-shadow: 0 1px 2px #000; }
-  #centre { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 90px; font-weight: 900; text-shadow: 0 4px 12px #000; pointer-events: none; }
-  #centre small { display: block; font-size: 22px; font-weight: 600; margin-top: 10px; }
+  #centre { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 90px; font-weight: 900; text-shadow: 0 4px 12px #000; pointer-events: none; z-index: 3; }
+  #centre small { display: block; font-size: 22px; font-weight: 600; margin-top: 10px; max-width: 90%; }
+  #menu { position: absolute; display: none; box-sizing: border-box; padding: 1.2em; gap: 1.2em; background: linear-gradient(#173049, #0d1824); flex-direction: column; align-items: center; overflow: hidden; z-index: 2; }
+  .home #menu { display: flex; }
+  #menu.wide { flex-direction: row; justify-content: center; }
+  #menu .text { display: flex; flex-direction: column; gap: .55em; min-width: 0; text-shadow: 0 1px 3px #000; }
+  #menu h1 { margin: 0; font-size: 2.4em; font-weight: 900; letter-spacing: .02em; }
+  #menu .row { font-size: 1.05em; }
+  #menu .row em { font-style: normal; opacity: .7; font-size: .85em; }
+  #menu .modes { display: flex; gap: .5em; align-items: center; }
+  #menu .modes span { padding: .25em .8em; border-radius: 999px; border: 2px solid rgba(255,255,255,.35); font-weight: 800; opacity: .6; }
+  #menu .modes span.on { background: #ffd400; color: #111; border-color: #ffd400; opacity: 1; text-shadow: none; }
+  #menu .blurb { font-size: .9em; opacity: .85; text-align: left; margin: 0; }
+  #menu .seats { display: grid; grid-template-columns: auto auto 1fr; gap: .3em .6em; align-items: center; font-size: .92em; margin-top: .3em; }
+  #menu .seats i { width: .9em; height: .9em; border-radius: 50%; display: inline-block; }
+  #menu .seats .state { opacity: .85; }
+  #menu .go { font-weight: 800; color: #7dff8a; }
+  #menu small { opacity: .7; font-size: .8em; }
+  #menu.short { padding: .6em 1em; }
+  #menu.short h1 { font-size: 1.5em; }
+  #menu.short .blurb, #menu.short small { display: none; }
+  #menu.short .text { gap: .3em; }
+  #menu.short .seats { grid-template-columns: auto auto 1fr auto auto 1fr; }
   #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #10202e; }
-  #trackmap { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); border: 3px solid #fff; border-radius: 10px; box-shadow: 0 6px 20px #000a; pointer-events: none; }
-  #hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 12px; background: rgba(0,0,0,.55); padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
-  #attrib { position: absolute; right: 6px; bottom: 2px; font-size: 10px; opacity: .6; pointer-events: none; }
+  #trackmap { flex: none; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 6px 20px #000a; }
+  #attrib { z-index: 4; position: absolute; right: 6px; bottom: 2px; font-size: 10px; opacity: .6; pointer-events: none; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -74,13 +92,10 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div class="divider"></div><div class="hdivider"></div>
+<div id="menu"><div class="text"></div><canvas id="trackmap"></canvas></div>
 <div id="centre"></div>
-<canvas id="trackmap"></canvas>
 <div id="attrib">Map data © OpenStreetMap contributors · Overture Maps Foundation · terrain: LiDAR DEM © Geoscience Australia (CC BY 4.0) and Mapzen tiles</div>
 <div id="toast"></div>
-<div id="hint">Pad: triggers gas/brake · stick steer · A handbrake · X boost · B horn · Y last checkpoint · Menu pause · LB/RB change track<br>
-Keys P1: WASD · Space handbrake · E boost · Q horn · R checkpoint · 1 start &nbsp; P2: arrows · . handbrake · right Shift boost · / horn · , checkpoint · 2 start &nbsp; Enter: both start · Tab: swap · 1 or 2 also pauses · [ ] or T: track</div>
 <div id="loading">Loading the neighbourhood…</div>
 <script type="module" src="src/main.js"></script>
 </body>

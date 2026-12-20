@@ -252,15 +252,17 @@ function streetIndex(roads) {
 
 const huds = [0, 1, 2, 3].map(i => makeHud(i));
 const centre = document.getElementById('centre');
+const menu = document.getElementById('menu');
+const menuText = menu.querySelector('.text');
 let minimapBase = makeMinimapBase();
 loading.remove();
 if (!PUBLISHED) watchWorld();
 
 let paused = false;
 let selecting = true;
-// Seats 1 and 2 are always on the selection screen (keyboard or pad); 3 and 4 join with a controller.
-const joined = [true, true, false, false];
-let lineup = [0, 1];
+// Player 1 is always on the home screen; 2 joins from the keyboard or a pad, 3 and 4 with a controller.
+const joined = [true, false, false, false];
+let lineup = [0];
 const picks = [1, 1, 0, 3];
 const ready = [false, false, false, false];
 const selPrev = [0, 0, 0, 0];
@@ -354,7 +356,8 @@ function frame(now) {
 
 function handleMeta(inputs) {
   if (inputs.some(s => s.view)) controls.swapped = !controls.swapped;
-  if (race.state === 'over') {
+  if (paused && inputs.some(s => s.horn)) backToSelect();
+  else if (race.state === 'over') {
     if (inputs.some(s => s.start || s.a)) backToSelect();
   } else if (inputs.some(s => s.start)) {
     paused = !paused;
@@ -370,9 +373,17 @@ function handleSelect(raw) {
     sound.tone(0, race.police ? 660 : 330, 0.1, 'square', 0.07);
     restart();
   }
+  if (raw.some(s => s.mode)) {
+    race.explore = !race.explore;
+    sound.tone(0, race.explore ? 520 : 390, 0.1, 'triangle', 0.08);
+    minimapBase = makeMinimapBase();
+    trackMapKey = '';
+    restart();
+  }
+  const solo = joined.filter(Boolean).length === 1;
   raw.forEach((s, seat) => {
     if (!joined[seat]) {
-      if (controls.pads[seat] && (s.a || s.start)) {
+      if ((seat === 1 || controls.pads[seat]) && (s.a || s.start)) {
         joined[seat] = true;
         sound.checkpoint(0);
         restart();
@@ -385,21 +396,21 @@ function handleSelect(raw) {
       sound.tone(k, 330 + picks[seat] * 60, 0.06, 'square', 0.06);
     }
     selPrev[seat] = dir;
-    if (s.start && ready[seat]) {
+    if (ready[seat] && (s.start || (solo && s.a))) {
       go = true;
     } else if ((s.a || s.start) && !ready[seat]) {
       ready[seat] = true;
       sound.checkpoint(k);
     } else if (s.horn && ready[seat]) {
       ready[seat] = false;
-    } else if (s.horn && seat >= 2) {
+    } else if (s.horn && seat >= 1) {
       joined[seat] = false;
       restart();
     }
   });
-  // Everyone shown is ready, or a ready player pressed Menu to go now; players 3 and 4 who joined always race.
-  if (joined.every((j, seat) => !j || ready[seat]) || go) {
-    lineup = ready.flatMap((r, seat) => (r || (seat >= 2 && joined[seat]) ? [seat] : []));
+  // With two or more, it starts once everyone is ready; a ready player can press Menu to go now. Anyone who joined races.
+  if ((!solo && joined.every((j, seat) => !j || ready[seat])) || go) {
+    lineup = joined.flatMap((j, seat) => (j ? [seat] : []));
     selecting = false;
     restart();
   }
@@ -421,6 +432,7 @@ function restart() {
   fallDirs.clear();
   renderer.shadowMap.needsUpdate = true;
   paused = false;
+  overviewView = null;
   snap.fill(true);
   schoolSaid.fill(false);
   lastBeep = null;
@@ -627,29 +639,45 @@ const overviewMarkers = CSS_COLOURS.map((colour, i) => {
   return sprite;
 });
 
-// Screen rectangles in WebGL pixels (origin bottom left): full, side by side, or quarters.
-function viewRects(n, w, h) {
-  if (n <= 1) return [{ x: 0, y: 0, w, h }];
-  if (n === 2) return [0, 1].map(i => ({ x: i * w / 2, y: 0, w: w / 2, h }));
-  return [0, 1, 2, 3].map(i => ({ x: (i % 2) * w / 2, y: i < 2 ? h / 2 : 0, w: w / 2, h: h / 2 }));
+// Player panes and the overview pane, as fractions of the screen from the top left.
+function panes(n) {
+  const r = (x, y, w, h) => ({ x, y, w, h });
+  if (n <= 1) return { players: [r(0, 0, 0.5, 1)], overview: r(0.5, 0, 0.5, 1) };
+  if (n === 2) return { players: [r(0, 0, 1 / 3, 1), r(2 / 3, 0, 1 / 3, 1)], overview: r(1 / 3, 0, 1 / 3, 1) };
+  if (n === 3) return { players: [r(0, 0, 0.5, 0.5), r(0.5, 0, 0.5, 0.5), r(0, 0.5, 0.5, 0.5)], overview: r(0.5, 0.5, 0.5, 0.5) };
+  return { players: [r(0, 0, 0.5, 1 / 3), r(0.5, 0, 0.5, 1 / 3), r(0, 2 / 3, 0.5, 1 / 3), r(0.5, 2 / 3, 0.5, 1 / 3)], overview: r(0, 1 / 3, 1, 1 / 3) };
 }
 
-// HUD boxes, dividers and speaker panning follow the number of cars on screen.
+// A pane in renderer pixels (origin bottom left), with a thin black gap between panes.
+function toGl(p, w, h) {
+  const g = 1.5, x0 = p.x * w + (p.x > 0 ? g : 0), x1 = (p.x + p.w) * w - (p.x + p.w < 1 ? g : 0);
+  const y0 = p.y * h + (p.y > 0 ? g : 0), y1 = (p.y + p.h) * h - (p.y + p.h < 1 ? g : 0);
+  return { x: x0, y: h - y1, w: x1 - x0, h: y1 - y0 };
+}
+
+const place = (el, p) => Object.assign(el.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` });
+
+// HUD boxes, the menu, the centre messages and speaker panning follow the number of cars on screen.
 function layout(n) {
-  const key = `${n}`;
+  const key = `${n}/${selecting}/${innerWidth}x${innerHeight}`;
   if (key === layoutKey) return;
   layoutKey = key;
-  document.body.classList.toggle('solo', n === 1);
-  document.body.classList.toggle('quad', n >= 3);
+  const { players, overview: o } = panes(n);
   huds.forEach((hud, k) => {
-    const st = hud.el.style;
-    st.display = k < n ? '' : 'none';
-    st.left = n <= 1 ? '0' : `${(k % 2) * 50}%`;
-    st.width = n <= 1 ? '100%' : '50%';
-    st.top = n >= 3 && k >= 2 ? '50%' : '0';
-    st.height = n >= 3 ? '50%' : '100%';
-    st.right = st.bottom = 'auto';
+    hud.el.style.display = k < n ? '' : 'none';
+    if (k >= n) return;
+    place(hud.el, players[k]);
+    hud.el.classList.toggle('small', players[k].w * innerWidth < 600 || players[k].h * innerHeight < 480);
+    hud.el.classList.toggle('tiny', players[k].h * innerHeight < 300);
   });
+  place(menu, o);
+  place(centre, o);
+  const pw = o.w * innerWidth, ph = o.h * innerHeight;
+  menu.classList.toggle('wide', pw > ph * 1.25);
+  menu.classList.toggle('short', ph < 420);
+  menu.style.fontSize = `${Math.max(11, Math.min(17, Math.min(pw, ph * 1.6) / 38))}px`;
+  centre.style.fontSize = `${Math.max(40, Math.min(90, ph / 6))}px`;
+  trackMapKey = '';
   sound.setPlayers(n);
 }
 
@@ -661,9 +689,9 @@ function render(dt) {
     canvas.style.height = h + 'px';
   }
   renderer.setScissorTest(true);
-  const rects = viewRects(race.cars.length, w, h);
+  const { players, overview: ov } = panes(race.cars.length);
   race.cars.forEach((car, i) => {
-    const cam = cameras[i], r = rects[i], [fx, fz] = fwd(car.heading);
+    const cam = cameras[i], r = toGl(players[i], w, h), [fx, fz] = fwd(car.heading);
     if (selecting) {
       const a = performance.now() * 0.0004 + i * Math.PI;
       cam.position.set(car.x + Math.sin(a) * 7, car.y + 2.4, car.z + Math.cos(a) * 7);
@@ -691,18 +719,18 @@ function render(dt) {
     renderer.render(scene3, cam);
     snap[i] = false;
   });
-  // Three players: the spare quarter shows the whole race from above.
-  if (race.cars.length === 3) {
+  // The overview pane shows everyone from above; on the home screen the menu covers it.
+  if (!selecting) {
     // Centred on the cars and high enough to fit them all, easing between framings.
-    const r = rects[3], xs = race.cars.map(c => c.x), zs = race.cars.map(c => c.z);
+    const r = toGl(ov, w, h), xs = race.cars.map(c => c.x), zs = race.cars.map(c => c.z);
     const halfX = (Math.max(...xs) - Math.min(...xs)) / 2 + OVERVIEW_MARGIN, halfZ = (Math.max(...zs) - Math.min(...zs)) / 2 + OVERVIEW_MARGIN;
     const tan = Math.tan(THREE.MathUtils.degToRad(overview.fov / 2)), aspect = r.w / r.h;
     const want = { x: (Math.max(...xs) + Math.min(...xs)) / 2, z: (Math.max(...zs) + Math.min(...zs)) / 2, h: Math.max(OVERVIEW_MIN_H, halfZ * 1.2 / tan, halfX / (tan * aspect)) };
     if (!overviewView) overviewView = want;
     const k = 1 - Math.exp(-dt * 2.5);
     for (const f of ['x', 'z', 'h']) overviewView[f] += (want[f] - overviewView[f]) * k;
-    const { x: cx, z: cz, h } = overviewView;
-    overview.position.set(cx, h, cz + h * OVERVIEW_TILT);
+    const { x: cx, z: cz, h: up } = overviewView;
+    overview.position.set(cx, up, cz + up * OVERVIEW_TILT);
     overview.lookAt(cx, 0, cz);
     overviewMarkers.forEach((m, i) => {
       const car = race.cars[i];
@@ -760,8 +788,28 @@ function selectPanel(i) {
     return `<div class="stat"><span>${label}</span><div><div style="width:${pct.toFixed(0)}%"></div></div></div>`;
   }).join('');
   const dots = CARS.map((_, k) => `<i class="${k === picks[seat] ? 'on' : ''}"></i>`).join('');
-  return `<div class="carname">◀ ${c.name} ▶</div><div class="dots">${dots}</div><div class="blurb">${c.blurb}</div>${bars}
-    <div class="ready ${ready[seat] ? 'yes' : ''}">${ready[seat] ? 'READY! (B to change)' : `Steer to choose · A to lock in${seat >= 2 ? ' · B to leave' : ''}`}</div>`;
+  return `${controlsCard(seat)}<div class="carname">◀ ${c.name} ▶</div><div class="dots">${dots}</div><div class="blurb">${c.blurb}</div>${bars}
+    <div class="ready ${ready[seat] ? 'yes' : ''}">${readyLine(seat)}</div>`;
+}
+
+// What each player presses, for their keyboard keys or their controller.
+const KEY_CARDS = [
+  [['W A S D', 'drive'], ['Space', 'handbrake'], ['E', 'boost'], ['Q', 'horn'], ['R', 'reset'], ['1', 'pause']],
+  [['Arrows', 'drive'], ['.', 'handbrake'], ['R Shift', 'boost'], ['/', 'horn'], [',', 'reset'], ['2', 'pause']],
+];
+const PAD_CARD = [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'handbrake'], ['X', 'boost'], ['B', 'horn'], ['Y', 'reset']];
+
+function controlsCard(seat) {
+  const pad = controls.pads[seat], card = pad ? PAD_CARD : KEY_CARDS[seat];
+  const dev = pad ? 'Controller' : 'Keyboard';
+  return `<div class="keys"><span class="dev">${dev}</span>${card.map(([k, what]) => `<b>${k}</b><span>${what}</span>`).join('')}</div>`;
+}
+
+function readyLine(seat) {
+  const pad = controls.pads[seat], lock = pad ? 'A' : seat === 0 ? 'Enter' : '2', back = pad ? 'B' : seat === 0 ? 'Q' : '/';
+  const solo = joined.filter(Boolean).length === 1;
+  if (ready[seat]) return solo ? `READY! ${lock} again to start · ${back} to change` : `READY! (${back} to change)`;
+  return `Steer to choose · ${lock} to lock in${seat >= 1 ? ` · ${back} to leave` : ''}`;
 }
 
 function fmt(t) {
@@ -772,8 +820,9 @@ function fmt(t) {
 function updateHud(i, car, input) {
   const hud = huds[i], cps = race.course.checkpoints;
   const seat = lineup[i];
-  hud.who.textContent = input.name ? input.name : seat === 0 ? 'Keyboard: WASD, Space, E boost, R' : seat === 1 ? 'Keyboard: arrows, full stop, right Shift boost, comma' : 'Controller';
+  hud.who.textContent = input.name || (seat === 0 ? 'Keyboard: W A S D' : seat === 1 ? 'Keyboard: arrow keys' : 'Controller');
   hud.el.classList.toggle('selecting', selecting);
+  hud.el.classList.toggle('explore', race.explore);
   if (selecting) {
     const html = selectPanel(i);
     if (hud.selHtml !== html) hud.select.innerHTML = hud.selHtml = html;
@@ -789,7 +838,7 @@ function updateHud(i, car, input) {
   hud.boost.style.width = `${(boosting ? car.boosting / CFG.boostTime : car.boostCharge) * 100}%`;
   hud.boostBox.className = `boost${boosting ? ' on' : ready ? ' ready' : ''}`;
   hud.cp.textContent = car.finishTime !== null ? 'Finished!' : `Checkpoint ${Math.min(car.next + 1, cps.length)} of ${cps.length}${car.next === cps.length - 1 ? ' (finish)' : ''}`;
-  hud.time.textContent = car.finishTime !== null ? `Time ${fmt(car.finishTime)}` : race.state === 'countdown' ? '' : `Time ${fmt(race.clock)}`;
+  hud.time.textContent = car.finishTime !== null ? `Time ${fmt(car.finishTime)}` : race.state === 'countdown' ? '' : `${race.explore ? 'Driving' : 'Time'} ${fmt(race.clock)}`;
   if (performance.now() > flashUntil[i]) hud.flash.style.opacity = 0;
   if (car.wrecked > 0) {
     hud.flash.textContent = `WRECKED! Back in ${Math.ceil(car.wrecked)}`;
@@ -814,7 +863,7 @@ function updateHud(i, car, input) {
 
   const cp = cps[Math.min(car.next, cps.length - 1)];
   const bearing = Math.atan2(cp.x - car.x, -(cp.z - car.z)) - car.heading;
-  hud.arrow.style.display = car.finishTime === null ? '' : 'none';
+  hud.arrow.style.display = car.finishTime === null && !race.explore ? '' : 'none';
   hud.arrow.style.transform = `rotate(${bearing}rad)`;
   hud.dist.textContent = car.finishTime === null ? `${Math.round(Math.hypot(cp.x - car.x, cp.z - car.z))} m` : '';
   drawMinimap(hud.mini, i);
@@ -829,11 +878,13 @@ function makeMinimapBase() {
   c.height = Math.round(data.depth * p);
   const x = c.getContext('2d');
   x.drawImage(mini.image, 0, 0, c.width, c.height);
-  x.strokeStyle = 'rgba(255,214,0,.9)';
-  x.lineWidth = 3;
-  x.beginPath();
-  race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * p, pz * p) : x.moveTo(px * p, pz * p)));
-  x.stroke();
+  if (!race.explore) {
+    x.strokeStyle = 'rgba(255,214,0,.9)';
+    x.lineWidth = 3;
+    x.beginPath();
+    race.course.path.forEach(([px, pz], k) => (k ? x.lineTo(px * p, pz * p) : x.moveTo(px * p, pz * p)));
+    x.stroke();
+  }
   return { canvas: c, p };
 }
 
@@ -847,12 +898,14 @@ function drawMinimap(canvas, i) {
   x.drawImage(minimapBase.canvas, ox * p, oz * p, MINI_VIEW_M * p, viewD * p, 0, 0, canvas.width, canvas.height);
   x.globalAlpha = 1;
   const cps = race.course.checkpoints, cp = cps[Math.min(me.next, cps.length - 1)];
-  const cx = Math.min(Math.max(sx(cp.x), 6), canvas.width - 6), cz = Math.min(Math.max(sz(cp.z), 6), canvas.height - 6);
-  x.strokeStyle = CSS_COLOURS[i];
-  x.lineWidth = 3;
-  x.beginPath();
-  x.arc(cx, cz, 6, 0, Math.PI * 2);
-  x.stroke();
+  if (!race.explore) {
+    const cx = Math.min(Math.max(sx(cp.x), 6), canvas.width - 6), cz = Math.min(Math.max(sz(cp.z), 6), canvas.height - 6);
+    x.strokeStyle = CSS_COLOURS[i];
+    x.lineWidth = 3;
+    x.beginPath();
+    x.arc(cx, cz, 6, 0, Math.PI * 2);
+    x.stroke();
+  }
   const blink = Math.floor(performance.now() / 250) % 2;
   for (const n of race.npcs) {
     x.fillStyle = n.chase != null ? (blink ? '#ff3030' : '#3070ff') : n.spec.police ? '#3070ff' : '#c8c8c8';
@@ -883,7 +936,6 @@ function countdownBeeps() {
   lastBeep = n;
 }
 
-const hint = document.getElementById('hint');
 const trackMap = document.getElementById('trackmap');
 let trackMapKey = '';
 
@@ -913,10 +965,11 @@ function landmarks() {
 
 // The suburb from above with every track, the chosen one bold, and the landmarks.
 function drawTrackMap() {
-  const key = `${race.track}/${innerWidth}x${innerHeight}`;
+  const key = `${race.track}/${race.explore}/${layoutKey}`;
   if (key === trackMapKey) return;
   trackMapKey = key;
-  const size = Math.round(Math.min(innerWidth * 0.36, innerHeight * 0.42, 440));
+  const pw = menu.clientWidth, ph = menu.clientHeight, wide = menu.classList.contains('wide');
+  const size = Math.max(120, Math.round(wide ? Math.min(ph * 0.9, pw * 0.45) : Math.min(pw * 0.88, ph * 0.46)));
   const dpr = Math.min(devicePixelRatio, 2);
   trackMap.width = trackMap.height = size * dpr;
   trackMap.style.width = trackMap.style.height = `${size}px`;
@@ -939,10 +992,12 @@ function drawTrackMap() {
     path.forEach(([px, pz], i) => (i ? x.lineTo(sx(px), sz(pz)) : x.moveTo(sx(px), sz(pz))));
     x.stroke();
   };
-  race.tracks.forEach((t, i) => { if (i !== race.track) line(t.path, 'rgba(255,255,255,.45)', 2); });
   const chosen = race.tracks[race.track].path;
-  line(chosen, 'rgba(0,0,0,.6)', 7);
-  line(chosen, '#ffd400', 4);
+  if (!race.explore) {
+    race.tracks.forEach((t, i) => { if (i !== race.track) line(t.path, 'rgba(255,255,255,.45)', 2); });
+    line(chosen, 'rgba(0,0,0,.6)', 7);
+    line(chosen, '#ffd400', 4);
+  }
   // Start and finish flag.
   const [fx, fz] = [sx(chosen[0][0]), sz(chosen[0][1])];
   for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
@@ -973,38 +1028,60 @@ function drawTrackMap() {
   }
 }
 
+function updateMenu() {
+  const t = race.tracks[race.track], solo = joined.filter(Boolean).length === 1;
+  let html = '<h1>Choose your car</h1>';
+  html += `<div class="row modes"><span class="${race.explore ? '' : 'on'}">Race</span><span class="${race.explore ? 'on' : ''}">Explore</span><em>X (or M) to change</em></div>`;
+  html += race.explore ? '<p class="blurb">Free drive: no checkpoints and no finish line. Go anywhere you like.</p>' : '';
+  const many = race.tracks.length > 1 ? ` <em>(${race.track + 1} of ${race.tracks.length}) · LB / RB (or [ ]) to change</em>` : '';
+  html += `<div class="row">${race.explore ? 'Start at' : 'Track'}: <b style="color:#ffd400">${t.name}</b>${many}</div>`;
+  if (t.blurb && !race.explore) html += `<p class="blurb">${t.blurb}</p>`;
+  html += `<div class="row">Police: <b style="color:${race.police ? '#7dff8a' : '#ff8a7a'}">${race.police ? 'ON' : 'OFF'}</b> <em>· Y (or R) to change</em></div>`;
+  const seats = NAMES.map((name, seat) => {
+    const pad = controls.pads[seat];
+    let state;
+    if (joined[seat]) state = ready[seat] ? '<span class="go">Ready</span>' : `Choosing a car · ${pad ? 'controller' : 'keyboard'}`;
+    else if (seat === 1) state = pad ? 'Press A on controller 2 to join' : 'Press 2 (or full stop) to join, or connect controller 2';
+    else state = pad ? `Press A on controller ${seat + 1} to join` : `Connect controller ${seat + 1} and press A to join`;
+    return `<i style="background:${CSS_COLOURS[seat]}"></i><b>${name}</b><span class="state">${state}</span>`;
+  }).join('');
+  html += `<div class="seats">${seats}</div>`;
+  const waiting = joined.some((j, k) => j && !ready[k]);
+  if (solo) html += `<div class="row go">${ready[0] ? 'Press Enter (or A) again to start' : 'Lock in your car to play on your own'}</div>`;
+  else if (ready.some(Boolean) && waiting) html += '<div class="row go">Waiting for everyone · Menu (or Enter) to start now</div>';
+  html += '<small>Tab swaps controllers · Menu (or 1 / 2) pauses · in the pause menu, B (or Q) comes back here</small>';
+  if (sound.blocked) html += '<small>Click or press a key to turn on sound</small>';
+  if (menuText.innerHTML !== html) menuText.innerHTML = html;
+}
+
 function updateCentre(inputs) {
-  hint.style.display = selecting ? '' : 'none';
-  trackMap.style.display = selecting ? '' : 'none';
-  if (selecting) drawTrackMap();
+  document.body.classList.toggle('home', selecting);
+  if (selecting) {
+    drawTrackMap();
+    updateMenu();
+  }
   let html = '';
   if (selecting) {
-    const t = race.tracks[race.track];
-    html = '<span style="font-size:52px">Choose your car</span>';
-    html += `<small style="font-size:26px">Track: <b style="color:#ffd400">${t.name}</b>${race.tracks.length > 1 ? ` <span style="font-size:16px">(${race.track + 1} of ${race.tracks.length}) · LB / RB (or [ ] or T) to change</span>` : ''}</small>`;
-    if (t.blurb) html += `<small style="font-size:16px">${t.blurb}</small>`;
-    html += `<small style="font-size:18px">Police: <b style="color:${race.police ? '#7dff8a' : '#ff8a7a'}">${race.police ? 'ON' : 'OFF'}</b> · Y (or R) to change</small>`;
-    const waiting = joined.some((j, s) => j && !ready[s]);
-    if (ready.some(Boolean) && waiting) html += '<small>Waiting for everyone to lock in · Menu (or Enter) to start now</small>';
-    if ([2, 3].some(s => !joined[s] && controls.pads[s])) html += '<small>Players 3 and 4: press A on your controller to join</small>';
+    html = '';
+  } else if (paused) {
+    html = 'Paused<small>Menu to carry on · B (or Q) for the home screen</small>';
   } else if (race.state === 'countdown') {
     const n = Math.ceil(race.countdown);
     html = n > 0 ? `${n}<small>Race the route back to the start line. Bump your rival, mind the houses.</small>` : '';
   } else if (race.clock < 1 && race.state === 'racing') {
     if (lastBeep !== 'go') { sound.beep(true); lastBeep = 'go'; }
-    html = 'GO!';
+    html = race.explore ? 'Explore!<small>Drive anywhere you like</small>' : 'GO!';
   } else if (race.state === 'over' && race.cars.length === 1) {
     html = `Finished!<small>${fmt(race.cars[0].finishTime)} · press A or Menu to race again</small>`;
   } else if (race.state === 'over') {
     const w = race.winner;
     html = `<span style="color:${CSS_COLOURS[w]}">${NAMES[w]} wins!</span><small>${fmt(race.cars[w].finishTime)} · press A or Menu to race again</small>`;
-  } else if (paused) {
-    html = 'Paused<small>Menu to carry on</small>';
   }
-  if (sound.blocked) html += '<small style="font-size:14px">Click or press a key to turn on sound</small>';
+  if (sound.blocked && !selecting) html += '<small style="font-size:14px">Click or press a key to turn on sound</small>';
   const pads = inputs.filter(s => s.name).length;
-  if (pads < race.cars.length && race.state === 'countdown') html += `<small style="font-size:15px">${pads} controller${pads === 1 ? '' : 's'} found: press a button on each Xbox controller to connect it</small>`;
+  if (!selecting && pads < race.cars.length && race.state === 'countdown') html += `<small style="font-size:15px">${pads} controller${pads === 1 ? '' : 's'} found: press a button on each Xbox controller to connect it</small>`;
   if (centre.innerHTML !== html) centre.innerHTML = html;
 }
 
+restart();
 requestAnimationFrame(frame);

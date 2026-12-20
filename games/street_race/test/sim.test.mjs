@@ -207,6 +207,24 @@ const aimAt = (car, t, back) => {
 }
 
 {
+  // Explore mode: one car, straight off, no checkpoints or finish, and reset finds a road.
+  const race = new Race(scene, ground, { traffic: 0 });
+  race.explore = true;
+  race.reset(['sedan']);
+  check('explore mode starts at once with one car', race.state === 'racing' && race.cars.length === 1);
+  const car = race.cars[0], cps = race.course.checkpoints;
+  const events = [];
+  for (const cp of [...cps.slice(0, 3), cps.at(-1)]) {
+    car.place(cp.x, cp.z, cp.heading);
+    events.push(...run(race, [{}], 0.2));
+  }
+  check('explore mode has no checkpoints or finish', !events.some(e => e.type === 'checkpoint' || e.type === 'finish') && race.state === 'racing');
+  car.place(cps[2].x + 25, cps[2].z + 25, 0);
+  run(race, [{ reset: true }], 1 / CFG.physicsHz);
+  check('reset in explore mode puts you on the nearest road', ground.isRoad(car.x, car.z) && Math.hypot(car.x - cps[2].x - 25, car.z - cps[2].z - 25) < 80);
+}
+
+{
   // Park in front of traffic and wait: it toots once.
   const race = new Race(scene, ground, { traffic: 8 });
   race.clock = 0; race.state = 'racing';

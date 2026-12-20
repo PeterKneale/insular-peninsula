@@ -4,10 +4,8 @@
 - [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
 
 ## Next
-- [ ] Explore mode: free drive with no checkpoints, picked on the home screen
-- [ ] Home screen tidy: clearer control labels for players 1 to 4
-- [ ] Screen layout with the overview map: 1 player half and half, 2 players P1 | map | P2, 3 players in quarters with the map last, 4 players 1, 2, map, 3, 4
-- [ ] Make sure single player works end to end
+- [ ] Better car names, like Dad's Tesla and Mum's Taxi
+- [ ] More cars on the starting lineup: a few built from toy bricks (blocky panels, round studs) and a few toy die-cast hot rods (shiny paint, flames, big back wheels, chrome engine); original designs, no brand names or logos
 - [ ] LiDAR tree heights and positions from the point cloud vegetation
 - [ ] House models: per-building roof colours and outlines from open NSW aerial imagery (licence check first; Google imagery can't be used)
 
@@ -18,6 +16,10 @@
 - [ ] Sharper shadows that follow the players
 
 ## Done
+- [x] Explore mode: free driving with no countdown, checkpoints or finish; reset drops you on the nearest road (X or M on the home screen)
+- [x] Home screen: a menu pane with mode, track, police and a join line for each of players 1 to 4, and each player's own keys or controller buttons on their car card
+- [x] Screen layouts with the overview: 1 player half and half, 2 players P1 | overview | P2, 3 players in quarters with the overview last, 4 players 1, 2, overview, 3, 4
+- [x] Single player: player 1 alone by default, Enter to lock in and Enter again to go; player 2 joins with 2 or full stop; B (or Q) in the pause menu goes back home
 - [x] Bin trucks: a side-loader drives the residential streets, stops where the kerb is in reach, lifts and empties a wheelie bin, then puts it back on the footpath
 - [x] Better horns: hold to honk, a two-tone horn per car, air horns on the buses and fire truck, and traffic toots when you hold it up or come at it head-on
 - [x] Destructible fences: panels break when hit above 2 m/s and go flying; 2.6 km of timber fences added from OpenStreetMap

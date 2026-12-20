@@ -168,6 +168,7 @@ export class Race {
     this.scene = scene;
     this.trafficCount = traffic;
     this.police = true;
+    this.explore = false;
     this.graph = new RoadGraph(scene.roads || [], ground);
     this.graph.stops = this.graph.servedStops(scene.bus_stops || []);
     this.graph.lineStops = Object.fromEntries(TRAFFIC.lines.map(l => [l.type, this.graph.servedStops(scene.bus_lines?.find(b => b.ref === l.ref)?.stops || [])]));
@@ -243,8 +244,9 @@ export class Race {
       const side = n === 1 ? 0 : id % 2 ? 1 : -1, back = 8 + Math.floor(id / 2) * 7;
       return new Car(id, start.x - fx * back + rx * side * 2.2, start.z - fz * back + rz * side * 2.2, start.heading, this.choices?.[id]);
     });
-    this.state = 'countdown';
-    this.clock = -CFG.countdown;
+    // Explore mode is free driving: no countdown, checkpoints or finish.
+    this.state = this.explore ? 'racing' : 'countdown';
+    this.clock = this.explore ? 0 : -CFG.countdown;
     this.winner = null;
     this.overAt = null;
     this.events = [];
@@ -787,8 +789,8 @@ export class Race {
   }
 
   // Where a wreck comes back: where it stopped if safe, else the nearest safe bit of street, facing its way.
-  wreckSpot(car) {
-    if (this.safeSpot(car, car.x, car.z, car.heading)) return [car.x, car.z, car.heading];
+  wreckSpot(car, here = true) {
+    if (here && this.safeSpot(car, car.x, car.z, car.heading)) return [car.x, car.z, car.heading];
     const seg = this.graph.nearestSegment(car.x, car.z);
     if (seg && seg.d < 60) {
       const [ax, az] = this.graph.nodes[seg.a], [bx, bz] = this.graph.nodes[seg.b], L = Math.hypot(bx - ax, bz - az) || 1;
@@ -813,10 +815,10 @@ export class Race {
   }
 
   respawn(car, repaired) {
-    const spot = repaired && this.wreckSpot(car);
+    const spot = (repaired || this.explore) && this.wreckSpot(car, repaired);
     if (spot) {
       car.place(...spot);
-      car.health = 100;
+      if (repaired) car.health = 100;
       car.wrecked = 0;
       this.events.push({ type: 'respawn', car: car.id });
       return;
@@ -851,7 +853,7 @@ export class Race {
   }
 
   progress(car) {
-    if (car.finishTime !== null || car.wrecked > 0) return;
+    if (this.explore || car.finishTime !== null || car.wrecked > 0) return;
     const cp = this.course.checkpoints[car.next];
     if (Math.hypot(car.x - cp.x, car.z - cp.z) > CFG.checkpointRadius) return;
     car.next++;

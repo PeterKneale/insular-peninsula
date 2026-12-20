@@ -377,7 +377,7 @@ export function buildCourse3d(scene3, race, ground) {
     const home = new THREE.Sprite(new THREE.SpriteMaterial({ map: homeTexture(), depthWrite: false }));
     home.scale.set(3.2, 3.2, 1);
     home.position.set(at[0], ground.heightAt(at[0], at[1]) + 8.2, at[1]);
-    group.add(home);
+    scene3.add(home);
   }
   scene3.add(group);
 
@@ -391,10 +391,11 @@ export function buildCourse3d(scene3, race, ground) {
   });
   return {
     update(cars) {
+      group.visible = !race.explore;
       beacons.forEach((b, i) => { b.visible = i < cars.length; });
       cars.forEach((car, i) => {
         const cp = cps[Math.min(car.next, cps.length - 1)];
-        beacons[i].visible = car.finishTime === null;
+        beacons[i].visible = car.finishTime === null && !race.explore;
         beacons[i].position.set(cp.x, ground.heightAt(cp.x, cp.z) + 30, cp.z);
       });
     },
