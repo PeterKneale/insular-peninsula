@@ -76,7 +76,7 @@ def analyse(area: Area, debug: list[int] | None = None, debug_dir: Path | None =
     for c in caps:
         counts[c["file"].split("/")[1]] += 1
     caps = [c for c in caps if counts[c["file"].split("/")[1]] >= MIN_SESSION_PHOTOS and c["heading_deg"] is not None]
-    size = area.size
+    cols, rows = area.cols, area.rows
 
     walls, roofs, heights, seen_in = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(set)
     f35 = None
@@ -93,7 +93,7 @@ def analyse(area: Area, debug: list[int] | None = None, debug_dir: Path | None =
             img = np.asarray(im, dtype=np.float32)
         H, W = img.shape[:2]
         col0, row0 = int(cap["x"]), int(cap["y"])
-        if not (0 <= col0 < size and 0 <= row0 < size):
+        if not (0 <= col0 < cols and 0 <= row0 < rows):
             continue
         cam = Camera(cap, W, H, f35, float(ground[row0, col0]))
         top = img[: max(3, H // 25)].reshape(-1, 3)
@@ -107,7 +107,7 @@ def analyse(area: Area, debug: list[int] | None = None, debug_dir: Path | None =
             for t in np.arange(2.0, MAX_RANGE_M, 0.5):
                 e, nn = cam.pos[0] + d[0] * t, cam.pos[1] + d[1] * t
                 c, r = int(e / v), int(-nn / v)
-                if not (0 <= c < size and 0 <= r < size):
+                if not (0 <= c < cols and 0 <= r < rows):
                     break
                 if ids[r, c]:
                     hit, dist = int(ids[r, c]), float(t)

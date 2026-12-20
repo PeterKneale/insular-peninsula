@@ -29,8 +29,7 @@ def _crs(f) -> int:
 def _to_grid(area: Area, crs: int):
     """Quadratic fit from MGA56 easting/northing to fractional (col, row) on the area grid."""
     r, v = area.radius_m, area.voxel_m
-    c = np.linspace(0, area.size, 21)
-    col, row = np.meshgrid(c, c)
+    col, row = np.meshgrid(np.linspace(0, area.cols, 21), np.linspace(0, area.rows, 21))
     lat, lon = area.proj.to_latlon(col * v - r, r - row * v)
     e, n = terrain._mga56(*(terrain._to_gda94(lat, lon) if crs == 28356 else (lat, lon)))
     e0, n0 = float(e.mean()), float(n.mean())
@@ -51,25 +50,25 @@ def point_grids(area: Area) -> dict | None:
     if not files:
         return None
     key = hashlib.sha1(repr([(p.name, p.stat().st_size) for p in files]).encode()).hexdigest()[:8]
-    cached = DATA / "terrain" / f"{area.name}_{area.size}_points2_{key}.npz"
+    cached = DATA / "terrain" / f"{area.name}_{area.grid_key}_points2_{key}.npz"
     if cached.exists():
         return dict(np.load(cached))
     import laspy
 
-    size = area.size
-    g = {k: np.full((size, size), np.nan, np.float32) for k in ("building", "veg", "top")}
-    g["building_n"] = np.zeros((size, size), np.uint16)
-    g["covered"] = np.zeros((size, size), bool)
+    cols, rows = area.cols, area.rows
+    g = {k: np.full((rows, cols), np.nan, np.float32) for k in ("building", "veg", "top")}
+    g["building_n"] = np.zeros((rows, cols), np.uint16)
+    g["covered"] = np.zeros((rows, cols), bool)
     for p in files:
         with laspy.open(p) as f:
             to_grid = _to_grid(area, _crs(f))
-            mine = np.zeros((size, size), bool)
+            mine = np.zeros((rows, cols), bool)
             for pts in f.chunk_iterator(5_000_000):
                 cls = np.asarray(pts.classification)
                 single = np.asarray(pts.number_of_returns) == 1
                 cr = to_grid(np.asarray(pts.x), np.asarray(pts.y))
                 ix, iy = cr[:, 0].astype(np.int64), cr[:, 1].astype(np.int64)
-                ok = (ix >= 0) & (iy >= 0) & (ix < size) & (iy < size) & ~np.isin(cls, list(NOISE))
+                ok = (ix >= 0) & (iy >= 0) & (ix < cols) & (iy < rows) & ~np.isin(cls, list(NOISE))
                 if not ok.any():
                     continue
                 ix, iy, cls, z = ix[ok], iy[ok], cls[ok], np.asarray(pts.z)[ok].astype(np.float32)

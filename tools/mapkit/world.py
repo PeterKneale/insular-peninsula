@@ -212,7 +212,7 @@ def overture_height_m(b, footprint_m2: float) -> float:
 class _Raster:
     def __init__(self, area: Area):
         self.area = area
-        self.size = area.size
+        self.cols, self.rows = area.cols, area.rows
 
     def xy(self, coords):
         a = np.asarray(coords, dtype=np.float64)
@@ -222,7 +222,7 @@ class _Raster:
     def in_view(self, pts) -> bool:
         xs = [p[0] for p in pts]
         ys = [p[1] for p in pts]
-        return max(xs) >= 0 and min(xs) < self.size and max(ys) >= 0 and min(ys) < self.size
+        return max(xs) >= 0 and min(xs) < self.cols and max(ys) >= 0 and min(ys) < self.rows
 
     def mask(self, rings, holes):
         """(box, L-mode mask) for a polygon with holes, cropped to its bounds; None if off-grid."""
@@ -232,7 +232,7 @@ class _Raster:
         xs = [p[0] for r in outer for p in r]
         ys = [p[1] for r in outer for p in r]
         x0, y0 = max(int(math.floor(min(xs))), 0), max(int(math.floor(min(ys))), 0)
-        x1, y1 = min(int(math.ceil(max(xs))) + 1, self.size), min(int(math.ceil(max(ys))) + 1, self.size)
+        x1, y1 = min(int(math.ceil(max(xs))) + 1, self.cols), min(int(math.ceil(max(ys))) + 1, self.rows)
         if x1 <= x0 or y1 <= y0:
             return None
         m = Image.new("L", (x1 - x0, y1 - y0), 0)
@@ -269,11 +269,11 @@ def build(area: Area) -> Path:
     elev = terrain.elevation_grid(area)
     ras = _Raster(area)
     v = area.voxel_m
-    size = area.size
-    print(f"Building {size} x {size} world at {v} m per voxel from {len(feats.areas)} areas, "
+    cols, rows = area.cols, area.rows
+    print(f"Building {cols} x {rows} world at {v} m per voxel from {len(feats.areas)} areas, "
           f"{len(feats.lines)} lines, {len(feats.points)} points")
 
-    surface = Image.new("L", (size, size), M["garden"])
+    surface = Image.new("L", (cols, rows), M["garden"])
 
     # Ground areas, low priority first, larger before smaller within a priority.
     styled = []
@@ -285,7 +285,7 @@ def build(area: Area) -> Path:
             styled.append((st[0], -extent, st[1], a))
     styled.sort(key=lambda s: (s[0], s[1]))
     water_masks = []
-    lakes = Image.new("I", (size, size), 0)
+    lakes = Image.new("I", (cols, rows), 0)
     for _, _, mat, a in styled:
         mk = ras.mask(a.rings, a.holes)
         if mk:
@@ -339,7 +339,7 @@ def build(area: Area) -> Path:
     # Buildings: ids layer, then flat roofs at (lowest ground under footprint + height).
     ground = np.round((elev - math.floor(float(elev.min()) - 1)) / v).astype(np.int32)
     base_m = math.floor(float(elev.min()) - 1)
-    ids_img = Image.new("I", (size, size), 0)
+    ids_img = Image.new("I", (cols, rows), 0)
     buildings = []
     for a in feats.areas:
         if "building" not in a.tags or a.tags.get("building") == "no":
@@ -395,7 +395,7 @@ def build(area: Area) -> Path:
     if pts is not None:
         mapped = np.array(ids_img, dtype=np.int32)
         print(f"LiDAR heights for {lidar.building_heights(buildings, mapped, elev, pts)} of {len(buildings)} buildings")
-        clear = Image.new("1", (size, size), 0)
+        clear = Image.new("1", (cols, rows), 0)
         for r in roads_out:
             ImageDraw.Draw(clear).line([tuple(p) for p in r["points"]], fill=1, width=max(2, round(r["width_m"] + 2)))
         found = lidar.infer_buildings(mapped, (np.array(surface) == M["asphalt"]) | np.array(clear, bool), elev, pts, buildings)
@@ -444,7 +444,7 @@ def build(area: Area) -> Path:
         if not kind:
             continue
         (x, y), = ras.xy([(p.lat, p.lon)])
-        if 0 <= x < size and 0 <= y < size:
+        if 0 <= x < cols and 0 <= y < rows:
             points_out.append({"id": p.osm_id, "kind": kind, "name": t.get("name"), "x": round(x, 1), "y": round(y, 1)})
     barriers_out = []
     for l in feats.lines:
@@ -460,7 +460,7 @@ def build(area: Area) -> Path:
         for f in json.loads(cap_file.read_text())["features"]:
             lon, lat = f["geometry"]["coordinates"]
             (x, y), = ras.xy([(lat, lon)])
-            if 0 <= x < size and 0 <= y < size:
+            if 0 <= x < cols and 0 <= y < rows:
                 pr = f["properties"]
                 captures_out.append({"file": pr["file"], "x": round(x, 2), "y": round(y, 2),
                                      "heading_deg": pr["heading_deg"], "pitch_deg": pr["pitch_deg"],
@@ -481,9 +481,9 @@ def build(area: Area) -> Path:
     manifest = {
         "format": "mapkit-world", "version": 1, "name": area.name,
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "origin": {"lat": area.center_lat, "lon": area.center_lon, "note": "centre of the grid"},
+        "origin": {"lat": area.center_lat, "lon": area.center_lon, "note": "radius_m east and south of the north-west corner"},
         "bounds": {"south": s, "west": w, "north": n, "east": e},
-        "voxel_size_m": v, "size": {"cols": size, "rows": size},
+        "voxel_size_m": v, "size": {"cols": cols, "rows": rows},
         "axes": "col = east (+x), row = south (+z); row 0 is the north edge",
         "elevation_base_m": base_m, "max_height_voxels": int((ground + structure).max()),
         "layers": {

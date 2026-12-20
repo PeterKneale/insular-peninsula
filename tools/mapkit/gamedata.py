@@ -144,7 +144,7 @@ def export(area: Area, public: bool = False) -> Path:
 
     xs, ys = [c["x"] for c in drive], [c["y"] for c in drive]
     c0, r0 = max(int(min(xs) - EXTEND_M), 0), max(int(min(ys) - EXTEND_M), 0)
-    c1, r1 = min(int(max(xs) + EXTEND_M), area.size), min(int(max(ys) + EXTEND_M), area.size)
+    c1, r1 = area.cols, min(int(max(ys) + EXTEND_M), area.rows)
     if public:
         # Uneven private trims, so the map's edges and centre don't give away where the drive starts.
         trim = local_settings().get("public_trim")

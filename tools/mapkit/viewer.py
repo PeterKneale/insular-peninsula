@@ -43,7 +43,7 @@ def export(area: Area, margin_m: float = 300, min_photos: int = 20) -> Path:
     pad = margin_m / v
     xs, ys = [c["x"] for c in caps], [c["y"] for c in caps]
     x0, y0 = max(int(min(xs) - pad), 0), max(int(min(ys) - pad), 0)
-    x1, y1 = min(int(max(xs) + pad) + 1, area.size), min(int(max(ys) + pad) + 1, area.size)
+    x1, y1 = min(int(max(xs) + pad) + 1, area.cols), min(int(max(ys) + pad) + 1, area.rows)
     w, h = x1 - x0, y1 - y0
     height = (ground + struct)[y0:y1, x0:x1]
     gcrop = ground[y0:y1, x0:x1]

@@ -44,7 +44,7 @@ def elevation_grid(area: Area) -> np.ndarray:
     if not tifs:
         return _fill_voids(grid)
     key = hashlib.sha1(repr([(p.name, p.stat().st_size) for p, *_ in tifs]).encode()).hexdigest()[:8]
-    cached = DATA / "terrain" / f"{area.name}_{area.size}_lidar_{key}.npy"
+    cached = DATA / "terrain" / f"{area.name}_{area.grid_key}_lidar_{key}.npy"
     if not cached.exists():
         grid = _apply_lidar(area, _fill_voids(grid), tifs)
         np.save(cached, grid)
@@ -75,9 +75,9 @@ def _open_tif(p: Path):
 
 
 def _apply_lidar(area: Area, grid: np.ndarray, tifs: list) -> np.ndarray:
-    size, v, r = area.size, area.voxel_m, area.radius_m
-    c = (np.arange(size) + 0.5) * v
-    lat, lon = area.proj.to_latlon(*np.meshgrid(c - r, r - c))
+    v, r = area.voxel_m, area.radius_m
+    cx, cy = (np.arange(area.cols) + 0.5) * v, (np.arange(area.rows) + 0.5) * v
+    lat, lon = area.proj.to_latlon(*np.meshgrid(cx - r, r - cy))
     grid = grid.copy()
     for p, _, crs in tifs:
         east, north = _mga56(*(_to_gda94(lat, lon) if crs == 28356 else (lat, lon)))
@@ -135,13 +135,12 @@ def _mga56(lat, lon):
 
 
 def _terrarium_grid(area: Area) -> np.ndarray:
-    cached = DATA / "terrain" / f"{area.name}_{area.size}_v2.npy"
+    cached = DATA / "terrain" / f"{area.name}_{area.grid_key}_v2.npy"
     if cached.exists():
         return np.maximum(np.load(cached), SEA_FLOOR_M)
-    size, v, r = area.size, area.voxel_m, area.radius_m
-    centres = (np.arange(size) + 0.5) * v
-    lats, _ = area.proj.to_latlon(0.0, r - centres)
-    _, lons = area.proj.to_latlon(centres - r, 0.0)
+    v, r = area.voxel_m, area.radius_m
+    lats, _ = area.proj.to_latlon(0.0, r - (np.arange(area.rows) + 0.5) * v)
+    _, lons = area.proj.to_latlon((np.arange(area.cols) + 0.5) * v - r, 0.0)
     px, _ = _merc_px(area.center_lat, lons, ZOOM)
     _, py = _merc_px(lats, area.center_lon, ZOOM)
 

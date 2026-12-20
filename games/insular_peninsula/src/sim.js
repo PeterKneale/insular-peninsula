@@ -674,7 +674,13 @@ export class Race {
     }
     const n = [ox / len, oz / len];
     const vn = car.vx * n[0] + car.vz * n[1];
-    const gave = vn < 0 && this.hitBreakables(car, hits, -vn);
+    if (vn >= 0) {
+      // Already moving away from it (it was under the car's body): carry on.
+      car.x = nx;
+      car.z = nz;
+      return;
+    }
+    const gave = this.hitBreakables(car, hits, -vn);
     if (gave) {
       // Everything in the way gave way: plough on through.
       const impact = -vn, tree = gave === 'tree';
@@ -686,16 +692,14 @@ export class Race {
       this.events.push({ type: 'crash', car: car.id, impact: impact * 0.6, npc: !!car.npc });
       return;
     }
-    if (vn < 0) {
-      const impact = -vn;
-      car.vx -= (1 + CFG.wallRestitution) * vn * n[0];
-      car.vz -= (1 + CFG.wallRestitution) * vn * n[1];
-      car.vx *= 0.85;
-      car.vz *= 0.85;
-      if (impact > CFG.wallThreshold) {
-        this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage, 'wall');
-        this.events.push({ type: 'crash', car: car.id, impact, npc: !!car.npc });
-      }
+    const impact = -vn;
+    car.vx -= (1 + CFG.wallRestitution) * vn * n[0];
+    car.vz -= (1 + CFG.wallRestitution) * vn * n[1];
+    car.vx *= 0.85;
+    car.vz *= 0.85;
+    if (impact > CFG.wallThreshold) {
+      this.damage(car, (impact - CFG.wallThreshold) * CFG.wallDamage, 'wall');
+      this.events.push({ type: 'crash', car: car.id, impact, npc: !!car.npc });
     }
     // Stay put, or ease out if already overlapping (spawned or pushed into a wall).
     if (this.footprintHits(car.x, car.z, car.heading).length) {

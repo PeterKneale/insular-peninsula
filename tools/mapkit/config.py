@@ -14,6 +14,7 @@ class Area:
     center_lon: float
     radius_m: float
     voxel_m: float
+    east_m: float = 0.0  # extra map past the east edge; west and north edges stay put
 
     @classmethod
     def load(cls, path: Path = ROOT / "area.toml") -> "Area":
@@ -28,15 +29,23 @@ class Area:
         return LocalProjection(self.center_lat, self.center_lon)
 
     @property
-    def size(self) -> int:
-        """Grid width and height in voxels."""
-        return int(round(2 * self.radius_m / self.voxel_m))
+    def cols(self) -> int:
+        return round((2 * self.radius_m + self.east_m) / self.voxel_m)
+
+    @property
+    def rows(self) -> int:
+        return round(2 * self.radius_m / self.voxel_m)
+
+    @property
+    def grid_key(self) -> str:
+        """Grid size for cache names; a square grid keeps its old name."""
+        return str(self.rows) if self.cols == self.rows else f"{self.cols}x{self.rows}"
 
     def bbox(self) -> tuple[float, float, float, float]:
         """(south, west, north, east) in degrees."""
         p = self.proj
         s, w = p.to_latlon(-self.radius_m, -self.radius_m)
-        n, e = p.to_latlon(self.radius_m, self.radius_m)
+        n, e = p.to_latlon(self.radius_m + self.east_m, self.radius_m)
         return s, w, n, e
 
     def to_grid(self, lat, lon):
