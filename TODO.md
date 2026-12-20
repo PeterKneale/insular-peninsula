@@ -1,7 +1,7 @@
 # Grand Tourer: Insular Peninsula todo
 
 ## Doing
-- [ ] BUG: no voice speech any more (made sturdier against Chrome's speech hiccups; needs checking by ear, and any "speech:" warning in the console tells us more)
+- [ ] Extend the map 1 km east to take in the whole coastline
 
 ## Next
 - [ ] Waiting on a licence answer: roof colours from NSW aerial imagery. The NSW_Imagery service states no licence and mixes in third-party imagery (AAM, Jacobs Ausimage), so it needs written OK from NSW Spatial Services first; the LiDAR files have no colour (RGB is all zero)
@@ -9,6 +9,8 @@
 ## Later (from docs/building-realism-plan.md)
 
 ## Done
+- [x] Fix: no voice speech. Chrome only allows speech after a key or click (controller buttons don't count), so the opening credits now wait for one
+- [x] Kids' lines in a kid's voice: "Hey, that's my school!" and "Hey, we should have a barbecue!" at the Manly Dam picnic areas
 - [x] Smashable front yards: letterboxes fly off when you hit them, and picket fences and brick walls break like the other fences (tested)
 - [x] Sharp shadows: each view gets its own 9 cm shadow box centred just ahead of its car (and a wider one for the overview), snapped so edges don't shimmer; cars now cast real shadows
 - [x] Front yards: a concrete driveway from every garage to the road, 9,500 letterboxes, and 11 km of low white picket fences and brick walls (smashable) with gaps for the driveway and front path

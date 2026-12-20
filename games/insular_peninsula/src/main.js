@@ -46,6 +46,7 @@ async function loadData() {
 
 let { data, ground, tiles, mini } = await loadData();
 const race = new Race(data, ground);
+if (!PUBLISHED) window.dev = { race };
 const controls = new Controls();
 const sound = new Sound();
 
@@ -269,7 +270,6 @@ const endCredits = () => {
 loading.querySelector('.status').textContent = 'Press any key or click to start';
 loading.addEventListener('click', endCredits, { once: true });
 addEventListener('keydown', endCredits, { once: true });
-setTimeout(endCredits, Math.max(0, 3500 - performance.now()));
 if (!PUBLISHED) watchWorld();
 
 let paused = false;
@@ -350,7 +350,7 @@ function frame(now) {
     if (!b.kind || b.kind === 'duck') sound.squawk(nearestSeat(b.x, b.z));
   }
   for (const s of critters?.sightings.splice(0) || []) {
-    if (!selecting && race.state === 'racing') for (const k of s.cars) say(k, s.text || 'Look! The Manly Dam monster is waving at me!', NAMES[k].toUpperCase(), 1.35);
+    if (!selecting && race.state === 'racing') for (const k of s.cars) say(k, s.text || 'Look! The Manly Dam monster is waving at me!', NAMES[k].toUpperCase(), true);
   }
   for (const i of treeView?.update(paused ? 0 : dt) || []) {
     const t = race.trees[i];
@@ -450,7 +450,7 @@ function restart() {
   paused = false;
   overviewView = null;
   snap.fill(true);
-  schoolSaid.fill(false);
+  placeLines();
   lastBeep = null;
 }
 
@@ -463,16 +463,28 @@ const COP_LINES = {
   escaped: ['They got away. This time!', 'Where did they go?'],
 };
 const copSaid = [0, 0, 0, 0];
-const schoolSaid = [false, false, false, false];
+// Kids' lines when a player first drives past a place; the school is "my school" only in the local copy.
+let places = [];
+function placeLines() {
+  const school = data.signs?.find(s => s.kind === 'school_sign'), dam = data.dam_walls?.[0];
+  places = [];
+  if (school) places.push({ spots: [school], r: 45, line: data.home ? "Hey, that's my school!" : "Hey, there's the school!" });
+  if (dam) {
+    const cx = dam.ring.reduce((a, p) => a + p[0], 0) / dam.ring.length, cz = dam.ring.reduce((a, p) => a + p[1], 0) / dam.ring.length;
+    const spots = (data.props || []).filter(p => ['bbq', 'picnic_table', 'shelter'].includes(p.kind) && Math.hypot(p.x - cx, p.z - cz) < 900);
+    if (spots.length) places.push({ spots, r: 50, line: 'Hey, we should have a barbecue!' });
+  }
+  for (const p of places) p.said = [false, false, false, false];
+}
 
 // The police speak with an Australian voice where the browser has one, and the words show on screen.
 function copSays(k, kind) {
   const list = COP_LINES[kind], line = list[Math.floor(Math.random() * list.length)];
   copSaid[k] = performance.now();
-  say(k, line, 'POLICE', 0.8);
+  say(k, line, 'POLICE');
 }
 
-function say(k, line, who, pitch) {
+function say(k, line, who, kid = false) {
   const hud = huds[k];
   hud.cop.dataset.who = who;
   hud.cop.textContent = line;
@@ -482,9 +494,11 @@ function say(k, line, who, pitch) {
   const synth = window.speechSynthesis;
   if (!synth) return;
   const u = new SpeechSynthesisUtterance(line), voices = synth.getVoices();
-  u.voice = voices.find(v => v.lang === 'en-AU') || voices.find(v => v.lang.startsWith('en')) || null;
-  u.rate = 1.05;
-  u.pitch = pitch;
+  const aussie = voices.find(v => v.lang === 'en-AU') || voices.find(v => v.lang.startsWith('en')) || null;
+  const child = kid && voices.find(v => /^(Junior|Princess)\b/.test(v.name));
+  u.voice = child || aussie;
+  u.rate = kid ? 1.1 : 1.05;
+  u.pitch = child ? 1.2 : kid ? 2 : 0.8;
   u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') console.warn('speech:', e.error); };
   // Chrome drops speech whose utterance is garbage-collected, and a speak() right after cancel(); a stuck queue needs resume().
   speaking = u;
@@ -887,10 +901,10 @@ function updateHud(i, car, input) {
   // Close behind you, the police keep telling you off.
   const cop = car.wanted > 0 && race.npcs.find(n => n.chase === i && Math.hypot(n.x - car.x, n.z - car.z) < 90);
   if (cop && !paused && performance.now() - copSaid[i] > 6500) copSays(i, 'chase');
-  const school = data.signs?.find(s => s.kind === 'school_sign');
-  if (school && data.home && !selecting && !schoolSaid[i] && race.state === 'racing' && Math.hypot(car.x - school.x, car.z - school.z) < 30) {
-    schoolSaid[i] = true;
-    say(i, "Hey, that's my school!", NAMES[i].toUpperCase(), 1.35);
+  for (const p of places) {
+    if (selecting || paused || p.said[i] || race.state !== 'racing' || !p.spots.some(o => Math.hypot(car.x - o.x, car.z - o.z) < p.r)) continue;
+    p.said[i] = true;
+    say(i, p.line, NAMES[i].toUpperCase(), true);
   }
   hud.wanted.className = `wanted${Math.floor(performance.now() / 250) % 2 ? ' alt' : ''}`;
   if (car.wanted > 0) hud.wanted.textContent = `POLICE CHASE · ${Math.ceil(car.wanted)}`;
