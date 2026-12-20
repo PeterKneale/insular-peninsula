@@ -14,7 +14,7 @@ const SEATS = 4;
 
 const loading = document.getElementById('loading');
 const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin'];
-const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js', 'playground.js', 'fences.js'];
+const VISUAL_MODULES = ['scene3d.js', 'signs.js', 'critters.js', 'people.js', 'playground.js', 'fences.js', 'beach.js'];
 
 async function loadData() {
   const get = async f => {
@@ -46,12 +46,12 @@ async function loadData() {
 
 let { data, ground, tiles, mini } = await loadData();
 const race = new Race(data, ground);
-if (!PUBLISHED) window.dev = { race };
 const controls = new Controls();
 const sound = new Sound();
 
 const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+if (!PUBLISHED) window.dev = { race, THREE, renderer, scene: () => scene3, beach: () => beach };
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -67,7 +67,7 @@ let treeView = null;
 let fences = null;
 let aimShadow = null;
 let letterboxes = null;
-let critters = null;
+let critters = null, beach = null;
 let playgrounds = null;
 let smokeSources = [];
 let people = null;
@@ -115,7 +115,7 @@ const cameras = PLAYER_LAYERS.map(layer => {
 // Rebuilds every world mesh from the current data with freshly imported visual modules.
 async function buildVisuals(version) {
   const q = version ? `?v=${version}` : '';
-  const [s3, sg, cr, pp, pg, fz] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
+  const [s3, sg, cr, pp, pg, fz, bc] = await Promise.all(VISUAL_MODULES.map(m => import(`./${m}${q}`)));
   const root = new THREE.Group();
   const world = s3.buildWorld(root, data, ground, tiles);
   courseRoot = new THREE.Group();
@@ -127,6 +127,7 @@ async function buildVisuals(version) {
   const walkers = new pp.People(root, data, ground);
   const play = new pg.Playgrounds(root, data, ground);
   const fenceView = new fz.Fences(root, data, ground);
+  const shore = new bc.Beach(root, data, ground);
   if (worldRoot) {
     scene3.remove(worldRoot);
     disposeTree(worldRoot, new Set(tiles.map(t => t.tex)));
@@ -140,6 +141,7 @@ async function buildVisuals(version) {
   treeView = world?.trees || null;
   aimShadow = world?.sun || null;
   critters = wildlife;
+  beach = shore;
   smokeSources = signs?.smoke || [];
   letterboxes = signs?.letterboxes || null;
   race.letterboxes?.forEach((b, i) => { if (b.down) letterboxes?.knock(i, 0, 0, 0); });
@@ -350,6 +352,7 @@ function frame(now) {
   for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
     if (!b.kind || b.kind === 'duck') sound.squawk(nearestSeat(b.x, b.z));
   }
+  for (const b of beach?.update(paused ? 0 : dt, race.cars) || []) sound.gull(nearestSeat(b.x, b.z));
   for (const s of critters?.sightings.splice(0) || []) {
     if (!selecting && race.state === 'racing') for (const k of s.cars) say(k, s.text || 'Look! The Manly Dam monster is waving at me!', NAMES[k].toUpperCase(), true);
   }
@@ -475,6 +478,8 @@ function placeLines() {
     const spots = (data.props || []).filter(p => ['bbq', 'picnic_table', 'shelter'].includes(p.kind) && Math.hypot(p.x - cx, p.z - cz) < 900);
     if (spots.length) places.push({ spots, r: 50, line: 'Hey, we should have a barbecue!' });
   }
+  const sand = (data.surf || []).flatMap(c => c.filter((_, i) => i % 4 === 0).map(([x, z, nx, nz]) => ({ x: x - nx * 20, z: z - nz * 20 })));
+  if (sand.length) places.push({ spots: sand, r: 70, line: 'Can we go for a swim?' });
   for (const p of places) p.said = [false, false, false, false];
 }
 

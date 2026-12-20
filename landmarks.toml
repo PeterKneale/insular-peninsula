@@ -164,3 +164,8 @@ via = [{ junction = ["King Street", "Condamine Street"] }, { near_osm_way = 7246
 name = "Condamine Cruise"
 blurb = "Up Condamine St to Warringah Mall and back, dodging the B-Line."
 via = [{ junction = ["King Street", "Condamine Street"] }, { junction = ["Condamine Street", "Old Pittwater Road"] }, { junction = ["King Street", "Condamine Street"] }]
+
+[[track]]
+name = "Beach Run"
+blurb = "Down to Manly Beach, along North and South Steyne by the surf, up to Queenscliff and back."
+via = [{ junction = ["Pittwater Road", "Raglan Street"] }, { junction = ["South Steyne", "Wentworth Street"] }, { junction = ["North Steyne", "Bridge Road"] }, { junction = ["Pittwater Road", "Raglan Street"] }]

@@ -3,16 +3,16 @@
 ## Doing
 
 ## Next
-- [ ] Beach track along the new coastline
-- [ ] Waves breaking on the beaches
-- [ ] Surfers riding the waves
-- [ ] Kid says "Can we go for a swim?" at the beach
-- [ ] Seagulls on the beach that take off and fly when you drive past
 - [ ] Waiting on a licence answer: roof colours from NSW aerial imagery. The NSW_Imagery service states no licence and mixes in third-party imagery (AAM, Jacobs Ausimage), so it needs written OK from NSW Spatial Services first; the LiDAR files have no colour (RGB is all zero)
 
 ## Later (from docs/building-realism-plan.md)
 
 ## Done
+- [x] Beach Run track: down to Manly Beach, along North and South Steyne by the surf, up to Queenscliff and back
+- [x] Beaches run down to the water (OSM's sand stopped short of the sea), with sets of waves rolling in and foam surging up the sand at Manly, Queenscliff, Freshwater, Curl Curl and Shelly Beach
+- [x] Surfers wait out the back, catch a wave and ride it in standing up, then paddle back out
+- [x] Kid says "Can we go for a swim?" near the beach
+- [x] Flocks of seagulls on the sand take off with a cry when a car comes near, circle, then land again; a few always wheel overhead
 - [x] Fix: lines showed on screen but were not spoken. Speech now unlocks on the first key or click, a stuck speech engine is reset and retried, and if a browser still blocks it the caption says why
 - [x] Map extended 1 km east to take in the whole coastline (the east edge is now ocean)
 - [x] Fix: a car could stall when something thin was under its body while driving away from it

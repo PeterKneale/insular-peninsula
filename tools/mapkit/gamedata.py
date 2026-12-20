@@ -164,6 +164,7 @@ def export(area: Area, public: bool = False) -> Path:
     base_m = float(elev.min())
     height = (elev - base_m).astype("<f4")
     surf = surf_all[r0:r1, c0:c1].copy()
+    _fill_beaches(surf, M)
     all_roads = json.loads((world / "roads.json").read_text())
     tracks = [] if public else [{"name": "Race to School and Back", "home": True, "path": [[round(c["x"] - c0, 2), round(c["y"] - r0, 2)] for c in drive]}]
     tracks += _tracks(area, all_roads, c0, r0, W, H)
@@ -324,7 +325,7 @@ def export(area: Area, public: bool = False) -> Path:
         "drive_path": path, "tracks": tracks, **({} if public else {"home": path[0]}), "roads": roads, "footpaths": [[[round(x, 2), round(y, 2)] for x, y in f] for f in footpaths if any(detail.at(x, y) for x, y in f[::5])],
         "kerbs": [[[round(x, 2), round(y, 2)] for x, y in k] for k in kerbs if any(detail.at(x, y) for x, y in k[::5])],
         "bus_stops": [[round(f["x"] - c0, 2), round(f["y"] - r0, 2)] for f in json.loads((world / "features.json").read_text())
-                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "lilies": _lilies(dam_walls, surf, M), "bus_lines": _bus_lines(area, c0, r0, W, H), "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M),
+                      if f["kind"] == "highway:bus_stop" and 0 <= f["x"] - c0 < W and 0 <= f["y"] - r0 < H], "signs": signs, "fences": fences, "medians": medians, "dam_walls": dam_walls, "lilies": _lilies(dam_walls, surf, M), "bus_lines": _bus_lines(area, c0, r0, W, H), "playgrounds": [{k: v for k, v in pg.items() if k != "fence"} for pg in playgrounds], "props": props, "critters": _critters(area, c0, r0, surf, solid, M), "surf": _surf(surf, M),
         "files": {"height": "height.bin (float32, every height_step metres)", "surface": "surface.bin (uint8 material)",
                   "solid": "solid.bin (uint8: 1 building, 2 tree, 3 sign post or fence, 4 road median)", "ground": "tiles/*.jpg (see tiles)"},
         "attribution": man["attribution"] + ["Buildings: Overture Maps Foundation (ODbL)"],
@@ -1254,6 +1255,60 @@ def _critters(area: Area, c0: int, r0: int, surf, solid, M) -> list[dict]:
                 ring.append([round(x - c0, 2), round(y - r0, 2)])
         out.append({"kind": g["kind"], "count": g.get("count", 4), "ring": ring, "name": way.get("tags", {}).get("name")})
     return out
+
+
+def _ocean(surf, M) -> np.ndarray:
+    from scipy import ndimage as ndi
+
+    lab, n = ndi.label(surf == M["water"])
+    return lab == 1 + int(np.argmax(np.bincount(lab.ravel())[1:])) if n else np.zeros(surf.shape, bool)
+
+
+def _fill_beaches(surf, M, gap: int = 40):
+    """OSM beaches often stop short of the sea: unmapped ground between the sand and the ocean becomes sand."""
+    ocean = _ocean(surf, M)
+    surf[(surf == M["garden"]) & _near(surf == M["sand"], gap) & _near(ocean, gap)] = M["sand"]
+
+
+def _surf(surf, M, step: int = 6) -> list:
+    """Ocean beaches as chains of [x, z, nx, nz]: waterline points every `step` metres and the way out to sea."""
+    from scipy import ndimage as ndi
+    from scipy.spatial import cKDTree
+
+    ocean = _ocean(surf, M)
+    ys, xs = np.nonzero(ocean & ndi.binary_dilation(surf == M["sand"], iterations=2))
+    if not len(xs):
+        return []
+    _, block, count = np.unique((ys // step) * 100000 + xs // step, return_inverse=True, return_counts=True)
+    px, py = np.bincount(block, xs) / count + 0.5, np.bincount(block, ys) / count + 0.5
+    gy, gx = np.gradient(ndi.uniform_filter(ocean.astype(np.float32), 21))
+    nx, ny = gx[py.astype(int), px.astype(int)], gy[py.astype(int), px.astype(int)]
+    keep = np.hypot(nx, ny) > 1e-3
+    pts = np.c_[px, py][keep]
+    nrm = np.c_[nx, ny][keep] / np.hypot(nx, ny)[keep][:, None]
+    # Surf only where open sea lies ahead, not on lagoon banks.
+    H, W = ocean.shape
+    open_sea = np.ones(len(pts), bool)
+    for d in range(10, 130, 10):
+        qx, qy = (pts[:, 0] + nrm[:, 0] * d).astype(int), (pts[:, 1] + nrm[:, 1] * d).astype(int)
+        inside = (qx >= 0) & (qy >= 0) & (qx < W) & (qy < H)
+        open_sea &= ~inside | ocean[qy.clip(0, H - 1), qx.clip(0, W - 1)]
+    pts, nrm = pts[open_sea], nrm[open_sea]
+    tree, left, chains = cKDTree(pts), set(range(len(pts))), []
+    reach = 1.6 * step
+    while left:
+        i = min(left, key=lambda k: sum(j in left for j in tree.query_ball_point(pts[k], reach)))
+        chain = [i]
+        left.discard(i)
+        while cand := [j for j in tree.query_ball_point(pts[chain[-1]], reach) if j in left]:
+            j = min(cand, key=lambda j: math.dist(pts[j], pts[chain[-1]]))
+            chain.append(j)
+            left.discard(j)
+        if len(chain) >= 8:
+            sm = np.array([nrm[chain[max(0, k - 2):k + 3]].mean(0) for k in range(len(chain))])
+            sm /= np.hypot(*sm.T)[:, None]
+            chains.append([[round(float(x), 1), round(float(y), 1), round(float(a), 3), round(float(b), 3)] for (x, y), (a, b) in zip(pts[chain], sm)])
+    return chains
 
 
 def _signed_area(ring) -> float:

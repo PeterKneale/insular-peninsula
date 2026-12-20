@@ -162,6 +162,19 @@ export class Sound {
     this.tone(i, 110, 0.6, 'sawtooth', 0.08);
   }
 
+  gull(i) {
+    const c = this.ctx, t = c.currentTime + Math.random() * 0.2, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1500, t);
+    o.frequency.exponentialRampToValueAtTime(900, t + 0.28);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.035, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(g).connect(i === null ? this.master : this.pans[i]);
+    o.start(t);
+    o.stop(t + 0.32);
+  }
+
   squawk(i) {
     this.tone(i, 640, 0.07, 'square', 0.05);
     setTimeout(() => this.tone(i, 520, 0.09, 'square', 0.05), 90);
