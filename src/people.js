@@ -50,10 +50,10 @@ function crossings(tracks, ground) {
   return out;
 }
 
-function personModel() {
+function personModel(look = {}) {
   const mat = c => new THREE.MeshLambertMaterial({ color: c });
-  const shirt = mat(pick(SHIRTS)), pants = mat(pick(PANTS)), skin = mat(pick(SKIN)), hair = mat(pick(HAIR));
-  const g = new THREE.Group(), h = 0.9 + rnd() * 0.2;
+  const shirt = mat(look.shirt ?? pick(SHIRTS)), pants = mat(look.pants ?? pick(PANTS)), skin = mat(look.skin ?? pick(SKIN)), hair = mat(look.hair ?? pick(HAIR));
+  const g = new THREE.Group(), h = look.h ?? 0.9 + rnd() * 0.2;
   const legs = [-0.1, 0.1].map(x => {
     const l = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.8, 0.14).translate(0, -0.4, 0), pants);
     l.position.set(x, 0.82 * h, 0);
@@ -223,5 +223,67 @@ export class People {
     p.legs[1].rotation.x = -swing;
     p.arms[0].rotation.x = -swing * 0.8;
     p.arms[1].rotation.x = swing * 0.8;
+  }
+}
+
+// A player out of their car, in a T-shirt of their colour: walks, runs, and swims with arm strokes.
+export class Walker {
+  constructor(scene, colour) {
+    const m = personModel({ shirt: colour, pants: 0x2a3446, skin: 0xe8b98f, hair: 0x5a3a22, h: 0.95 });
+    Object.assign(this, m);
+    m.g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    m.g.visible = false;
+    m.g.rotation.order = 'YXZ';
+    scene.add(m.g);
+  }
+
+  update(f) {
+    this.g.visible = !!f;
+    if (!f) return;
+    const t = f.t || 0, speed = Math.abs(f.speed);
+    this.g.position.set(f.x, f.y - (f.swim ? 0.6 : 0), f.z);
+    this.g.rotation.y = -f.heading;
+    this.g.rotation.x = f.swim ? -1 : f.pitch || 0;
+    this.arms[0].rotation.z = this.arms[1].rotation.z = 0;
+    if (f.play && f.pose !== 'stand') {
+      const step = speed ? Math.sin(t * 7) : 0;
+      if (f.pose === 'balance' || f.pose === 'jump') {
+        const out = f.pose === 'balance' ? 1.4 : 2.6;
+        this.arms[0].rotation.set(0, 0, -out + Math.sin(t * 3) * 0.15);
+        this.arms[1].rotation.set(0, 0, out + Math.sin(t * 3 + 1) * 0.15);
+        this.legs[0].rotation.x = f.pose === 'balance' ? step * 0.35 : 0.2;
+        this.legs[1].rotation.x = f.pose === 'balance' ? -step * 0.35 : 0.2;
+        return;
+      }
+      if (f.pose === 'sit') {
+        this.legs.forEach(l => (l.rotation.x = 1.45));
+        this.arms.forEach(a => (a.rotation.x = 2.7));
+      } else if (f.pose === 'climb') {
+        this.arms[0].rotation.x = Math.PI - 0.3 + step * 0.4;
+        this.arms[1].rotation.x = Math.PI - 0.3 - step * 0.4;
+        this.legs[0].rotation.x = 0.5 + step * 0.4;
+        this.legs[1].rotation.x = 0.5 - step * 0.4;
+      } else if (f.pose === 'crawl') {
+        this.g.rotation.x = -1.35;
+        this.arms[0].rotation.x = 1.35 + step * 0.4;
+        this.arms[1].rotation.x = 1.35 - step * 0.4;
+        this.legs[0].rotation.x = 1.6 - step * 0.3;
+        this.legs[1].rotation.x = 1.6 + step * 0.3;
+      }
+      return;
+    }
+    if (f.swim) {
+      const a = t * (f.running ? 7 : 4.5);
+      this.arms[0].rotation.x = a;
+      this.arms[1].rotation.x = a + Math.PI;
+      this.legs[0].rotation.x = Math.sin(t * 9) * 0.3;
+      this.legs[1].rotation.x = -Math.sin(t * 9) * 0.3;
+      return;
+    }
+    const run = speed > 3, swing = speed > 0.2 ? Math.sin(t * (run ? 11 : 7)) * (run ? 0.8 : 0.45) : 0;
+    this.legs[0].rotation.x = swing;
+    this.legs[1].rotation.x = -swing;
+    this.arms[0].rotation.x = -swing * 0.8;
+    this.arms[1].rotation.x = swing * 0.8;
   }
 }

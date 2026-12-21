@@ -4,6 +4,8 @@ import { Controls } from './input.js';
 import { CarModel, KerbBins, PLAYER_COLOURS, PLAYER_LAYERS, Particles, SkidMarks, drawHome } from './scene3d.js';
 import { Ground, Race, fwd } from './sim.js';
 import { Sound } from './sound.js';
+import { Walker } from './people.js';
+import { RIDES } from './play.js';
 
 // The published site names its own (gzipped) copy of the map; locally the live export is used and watched.
 const PUBLISHED = document.querySelector('meta[name="gamedata"]')?.content;
@@ -74,6 +76,9 @@ let people = null;
 const fallDirs = new Map();
 await buildVisuals('');
 const models = PLAYER_COLOURS.map((c, i) => new CarModel(scene3, c, 'sedan', { number: i + 1 }));
+const walkers = PLAYER_COLOURS.map(c => new Walker(scene3, c));
+// Where a player is: their car, or themselves when out of it.
+const me = car => car.foot || car;
 const particles = new Particles(scene3);
 const skids = new SkidMarks(scene3);
 const kerbBins = new KerbBins(scene3);
@@ -91,7 +96,8 @@ const merge = list => list.reduce((a, b) => {
   const s = { ...a, name: a.name || b.name };
   for (const k of ['throttle', 'brake']) s[k] = Math.max(a[k], b[k]);
   s.steer = a.steer || b.steer;
-  for (const k of ['handbrake', 'boost', 'reset', 'horn', 'hornHeld', 'start', 'view', 'a']) s[k] = a[k] || b[k];
+  s.stickY = a.stickY || b.stickY;
+  for (const k of ['handbrake', 'boost', 'reset', 'horn', 'hornHeld', 'start', 'view', 'a', 'exit']) s[k] = a[k] || b[k];
   return s;
 });
 
@@ -208,6 +214,7 @@ async function watchWorld() {
         race.setTrees(data.trees || []);
         race.setFences(data.fences || []);
         race.setLetterboxes(data.props || []);
+        race.setPlayground(data);
         fallDirs.clear();
         await buildVisuals(Date.now());
         for (const t of oldTiles) t.tex.dispose();
@@ -310,21 +317,22 @@ function frame(now) {
     const step = 1 / CFG.physicsHz;
     let first = true;
     while (acc >= step) {
-      race.step(inputs.map(s => ({ ...s, reset: first && s.reset })), step);
+      race.step(inputs.map(s => ({ ...s, reset: first && s.reset, exit: first && s.exit })), step);
       handleEvents(race.events);
       first = false;
       acc -= step;
     }
   }
-  inputs.forEach((s, i) => sound.hornHold(i, !!s.hornHeld && !paused, race.cars[i]?.spec.id));
+  inputs.forEach((s, i) => sound.hornHold(i, !!s.hornHeld && !paused && !race.cars[i]?.foot, race.cars[i]?.spec.id));
   if (!selecting) countdownBeeps();
 
   race.cars.forEach((car, i) => {
     models[i].setType(selecting ? CARS[picks[lineup[i]]].id : car.spec.id);
     models[i].update(car);
-    sound.update(i, car.speed, car.wrecked > 0 ? 0 : inputs[i].throttle, car.wrecked <= 0 && !paused);
+    walkers[i].update(selecting ? null : car.foot);
+    sound.update(i, car.speed, car.wrecked > 0 || car.foot ? 0 : inputs[i].throttle, car.wrecked <= 0 && !car.foot && !paused);
     if (!paused) emitDamage(car, dt);
-    if (!paused && !selecting) skidMarks(car, inputs[i]);
+    if (!paused && !selecting) skidMarks(car, car.foot ? {} : inputs[i]);
     else sound.skid(i, 0);
     if (!paused && car.boosting > 0) {
       const [fx, fz] = fwd(car.heading), [rx, rz] = [-fz, fx];
@@ -332,6 +340,8 @@ function frame(now) {
     }
   });
   models.forEach((m, i) => { m.group.visible = i < race.cars.length; });
+  walkers.forEach((w, i) => { if (i >= race.cars.length) w.update(null); });
+  const players = race.cars.map(me);
   course3d.update(race.cars);
   syncNpcModels();
   const trucks = race.npcs.filter(n => (n.spec.siren || n.chase != null) && n.wrecked <= 0);
@@ -349,10 +359,10 @@ function frame(now) {
     if (!p.scaredBy?.npc && p.scaredBy?.speed > CFG.scareSpeed) race.offence(p.scaredBy, 'people');
   }
   handleEvents(race.events.splice(seen));
-  for (const b of critters?.update(paused ? 0 : dt, race.cars) || []) {
+  for (const b of critters?.update(paused ? 0 : dt, players) || []) {
     if (!b.kind || b.kind === 'duck') sound.squawk(nearestSeat(b.x, b.z));
   }
-  for (const b of beach?.update(paused ? 0 : dt, race.cars) || []) sound.gull(nearestSeat(b.x, b.z));
+  for (const b of beach?.update(paused ? 0 : dt, players) || []) sound.gull(nearestSeat(b.x, b.z));
   for (const s of critters?.sightings.splice(0) || []) {
     if (!selecting && race.state === 'racing') for (const k of s.cars) say(k, s.text || 'Look! The Manly Dam monster is waving at me!', NAMES[k].toUpperCase(), true);
   }
@@ -363,7 +373,7 @@ function frame(now) {
     for (let k = 0; k < 10; k++) particles.emit(px, ground.heightAt(px, pz) + 0.5, pz, 'dust');
     renderer.shadowMap.needsUpdate = true;
   }
-  playgrounds?.update(paused ? 0 : dt);
+  playgrounds?.update(race.playground.poses, players);
   if (fences?.update(paused ? 0 : dt)) renderer.shadowMap.needsUpdate = true;
   letterboxes?.update(paused ? 0 : dt);
   particles.update(paused ? 0 : dt);
@@ -641,6 +651,18 @@ function handleEvents(events) {
       flash(e.car, race.winner === e.car && race.cars.length > 1 ? 'WINNER!' : 'FINISHED', '#7dff8a');
     } else if (e.type === 'respawn') {
       snap[e.car] = true;
+    } else if (e.type === 'getout' || e.type === 'getin') {
+      snap[e.car] = true;
+      sound.tone(e.car, e.type === 'getout' ? 520 : 390, 0.08, 'triangle', 0.06);
+    } else if (e.type === 'moving') {
+      flash(e.car, 'STOP FIRST!<small>It\'s dangerous to get out while the car is moving</small>', '#ffb84a');
+      say(e.car, "It's dangerous to get out while the car is moving!", 'SAFETY');
+    } else if (e.type === 'hopon' || e.type === 'hopoff') {
+      sound.tone(e.car, e.type === 'hopon' ? 660 : 440, 0.08, 'triangle', 0.06);
+    } else if (e.type === 'toofar') {
+      flash(e.car, `Your car is ${Math.round(e.dist)} m away<small>Walk up to it to get in</small>`, '#ffd84a');
+    } else if (e.type === 'noroom') {
+      flash(e.car, 'No room to get out here', '#ffd84a');
     }
   }
 }
@@ -783,6 +805,24 @@ function render(dt) {
       snap[i] = true;
       return;
     }
+    if (car.foot) {
+      // On foot: close behind your shoulder.
+      const f = car.foot, [hx, hz] = fwd(f.heading), lift = f.swim ? 1.6 : 2.3;
+      const want = new THREE.Vector3(f.x - hx * 4.5, f.y + lift, f.z - hz * 4.5);
+      want.y = Math.max(want.y, ground.heightAt(want.x, want.z) + 1.2);
+      if (snap[i]) cam.position.copy(want);
+      else cam.position.lerp(want, 1 - Math.exp(-dt * 6));
+      cam.lookAt(f.x + hx * 3, f.y + (f.swim ? 0.6 : 1.4), f.z + hz * 3);
+      cam.aspect = r.w / r.h;
+      cam.fov += (62 - cam.fov) * (1 - Math.exp(-dt * 4));
+      cam.updateProjectionMatrix();
+      shadowAt(f.x + hx * 15, f.y, f.z + hz * 15, SHADOW_NEAR);
+      renderer.setViewport(r.x, r.y, r.w, r.h);
+      renderer.setScissor(r.x, r.y, r.w, r.h);
+      renderer.render(scene3, cam);
+      snap[i] = false;
+      return;
+    }
     const behind = car.wrecked > 0 ? 14 : 9 + car.speed * 0.08;
     const want = new THREE.Vector3(car.x - fx * behind, car.y + 3.6 + car.speed * 0.03, car.z - fz * behind);
     want.y = Math.max(want.y, ground.heightAt(want.x, want.z) + 1.8);
@@ -802,7 +842,7 @@ function render(dt) {
   // The overview pane shows everyone from above; on the home screen the menu covers it.
   if (!selecting) {
     // Centred on the cars and high enough to fit them all, easing between framings.
-    const r = toGl(ov, w, h), xs = race.cars.map(c => c.x), zs = race.cars.map(c => c.z);
+    const r = toGl(ov, w, h), xs = race.cars.map(c => me(c).x), zs = race.cars.map(c => me(c).z);
     const halfX = (Math.max(...xs) - Math.min(...xs)) / 2 + OVERVIEW_MARGIN, halfZ = (Math.max(...zs) - Math.min(...zs)) / 2 + OVERVIEW_MARGIN;
     const tan = Math.tan(THREE.MathUtils.degToRad(overview.fov / 2)), aspect = r.w / r.h;
     const want = { x: (Math.max(...xs) + Math.min(...xs)) / 2, z: (Math.max(...zs) + Math.min(...zs)) / 2, h: Math.max(OVERVIEW_MIN_H, halfZ * 1.2 / tan, halfX / (tan * aspect)) };
@@ -815,7 +855,7 @@ function render(dt) {
     overviewMarkers.forEach((m, i) => {
       const car = race.cars[i];
       m.visible = !!car;
-      if (car) m.position.set(car.x, car.y + 8, car.z);
+      if (car) m.position.set(me(car).x, me(car).y + 8, me(car).z);
     });
     overview.aspect = r.w / r.h;
     overview.updateProjectionMatrix();
@@ -830,6 +870,17 @@ function render(dt) {
   }
 }
 
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((l, k) => [l, k * Math.PI / 4]);
+
+// Which way you face: the points of the compass slide past a fixed marker, 90 degrees either side.
+function drawCompass(el, heading) {
+  el.querySelectorAll('span').forEach((s, k) => {
+    const off = Math.atan2(Math.sin(COMPASS[k][1] - heading), Math.cos(COMPASS[k][1] - heading));
+    s.style.display = Math.abs(off) < Math.PI / 2 ? '' : 'none';
+    s.style.left = `${50 + off / (Math.PI / 2) * 50}%`;
+  });
+}
+
 function makeHud(i) {
   const el = document.createElement('div');
   el.className = `half p${i}`;
@@ -837,8 +888,10 @@ function makeHud(i) {
     <div class="tag" style="color:${CSS_COLOURS[i]}">${NAMES[i]}</div>
     <div class="who"></div>
     <div class="street"></div>
+    <div class="compass">${COMPASS.map(([l], k) => `<span class="${k % 2 ? 'minor' : ''}${k ? '' : ' north'}">${l}</span>`).join('')}</div>
     <div class="place"></div>
     <div class="arrow"></div><div class="dist"></div>
+    <div class="foot"></div>
     <div class="flash"></div>
     <div class="wanted" style="display:none"></div>
     <div class="cop"></div>
@@ -847,13 +900,13 @@ function makeHud(i) {
     <canvas class="mini" width="220" height="200"></canvas>`;
   document.body.appendChild(el);
   const q = s => el.querySelector(s);
-  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'), wanted: q('.wanted'), cop: q('.cop'),
+  return { el, who: q('.who'), street: q('.street'), place: q('.place'), arrow: q('.arrow'), dist: q('.dist'), flash: q('.flash'), wanted: q('.wanted'), cop: q('.cop'), foot: q('.foot'), compass: q('.compass'),
     speed: q('.speed'), select: q('.select'), bar: q('.bar div'), boost: q('.boost div'), boostBox: q('.boost'), cp: q('.cp'), time: q('.time'), mini: q('.mini') };
 }
 
 function flash(i, text, colour) {
   const f = huds[i].flash;
-  f.textContent = text;
+  f.innerHTML = text;
   f.style.color = colour;
   f.style.opacity = 1;
   flashUntil[i] = performance.now() + 1100;
@@ -875,10 +928,14 @@ function selectPanel(i) {
 
 // What each player presses, for their keyboard keys or their controller.
 const KEY_CARDS = [
-  [['W A S D', 'drive'], ['Space', 'handbrake'], ['E', 'boost'], ['Q', 'horn'], ['R', 'reset'], ['1', 'pause']],
-  [['Arrows', 'drive'], ['.', 'handbrake'], ['R Shift', 'boost'], ['/', 'horn'], [',', 'reset'], ['2', 'pause']],
+  [['W A S D', 'drive'], ['Space', 'handbrake'], ['E', 'boost'], ['Q', 'horn'], ['R', 'reset'], ['1', 'pause'], ['F', 'get out / in']],
+  [['Arrows', 'drive'], ['.', 'handbrake'], ['R Shift', 'boost'], ['/', 'horn'], [',', 'reset'], ['2', 'pause'], ["'", 'get out / in']],
 ];
-const PAD_CARD = [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'handbrake'], ['X', 'boost'], ['B', 'horn'], ['Y', 'reset']];
+const PAD_CARD = [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'handbrake'], ['X', 'boost'], ['B', 'horn'], ['Y', 'reset'], ['LB', 'get out / in']];
+const PLAY_TIPS = { swing: 'Forward and back to swing higher', basketswing: 'Forward and back to swing higher', roundabout: 'Left or right to spin it',
+  spinner: 'Left or right to spin', seesaw: 'Up and down!', climbingframe: 'Forward to climb, back to climb down', springy: 'Forward and back to bounce',
+  balancebeam: 'Forward to walk along, back to go back', trampoline: 'Forward to bounce higher' };
+const exitKey = seat => (controls.pads[seat] ? 'LB' : seat === 1 ? "'" : 'F');
 
 function controlsCard(seat) {
   const pad = controls.pads[seat], card = pad ? PAD_CARD : KEY_CARDS[seat];
@@ -908,11 +965,24 @@ function updateHud(i, car, input) {
     const html = selectPanel(i);
     if (hud.selHtml !== html) hud.select.innerHTML = hud.selHtml = html;
   }
-  const street = streets(car.x, car.z);
+  const p = me(car), f = car.foot;
+  const street = streets(p.x, p.z);
   if (street) hud.lastStreet = street;
   hud.street.textContent = hud.lastStreet || '';
+  drawCompass(hud.compass, p.heading);
   hud.place.textContent = race.cars.length === 1 ? '' : ['1st', '2nd', '3rd', '4th'][race.placeOf(car) - 1];
-  hud.speed.innerHTML = `${Math.round(car.speed * 3.6)} <small>km/h</small>`;
+  const toy = f?.play && race.playground.items[f.play.i];
+  hud.speed.innerHTML = f ? (toy ? `On the ${toy.name}` : f.swim ? 'Swimming' : f.running ? 'Running' : 'Walking') : `${Math.round(car.speed * 3.6)} <small>km/h</small>`;
+  hud.foot.style.display = f || car.slowing > 0 ? '' : 'none';
+  if (f) {
+    const d = Math.hypot(f.x - car.x, f.z - car.z), key = exitKey(seat);
+    const near = !toy && d > CFG.getInReach && race.playground.nearest(f);
+    hud.foot.textContent = toy ? (RIDES.has(toy.kind) ? 'Wheee!' : `${PLAY_TIPS[toy.kind]} · ${key} to hop off`)
+      : d <= CFG.getInReach ? `${key} to get in your car`
+      : near !== null && near !== false ? `${key} to play on the ${race.playground.items[near].name}`
+      : `On foot · your car is ${Math.round(d)} m away`;
+  } else if (car.slowing > 0) hud.foot.textContent = 'Slowing down: person ahead';
+  hud.foot.classList.toggle('warn', !f);
   hud.bar.style.width = `${car.health}%`;
   hud.bar.style.background = car.health > 60 ? '#3ddc6a' : car.health > 30 ? '#ffc93d' : '#ff4b3d';
   const boosting = car.boosting > 0, ready = !boosting && car.boostCharge >= 1;
@@ -934,19 +1004,19 @@ function updateHud(i, car, input) {
   // Close behind you, the police keep telling you off.
   const cop = car.wanted > 0 && race.npcs.find(n => n.chase === i && Math.hypot(n.x - car.x, n.z - car.z) < 90);
   if (cop && !paused && performance.now() - copSaid[i] > 6500) copSays(i, 'chase');
-  for (const p of places) {
-    if (selecting || paused || p.said[i] || race.state !== 'racing' || !p.spots.some(o => Math.hypot(car.x - o.x, car.z - o.z) < p.r)) continue;
-    p.said[i] = true;
-    say(i, p.line, NAMES[i].toUpperCase(), true);
+  for (const pl of places) {
+    if (selecting || paused || pl.said[i] || race.state !== 'racing' || !pl.spots.some(o => Math.hypot(p.x - o.x, p.z - o.z) < pl.r)) continue;
+    pl.said[i] = true;
+    say(i, pl.line, NAMES[i].toUpperCase(), true);
   }
   hud.wanted.className = `wanted${Math.floor(performance.now() / 250) % 2 ? ' alt' : ''}`;
   if (car.wanted > 0) hud.wanted.textContent = `POLICE CHASE · ${Math.ceil(car.wanted)}`;
 
   const cp = cps[Math.min(car.next, cps.length - 1)];
-  const bearing = Math.atan2(cp.x - car.x, -(cp.z - car.z)) - car.heading;
+  const bearing = Math.atan2(cp.x - p.x, -(cp.z - p.z)) - p.heading;
   hud.arrow.style.display = car.finishTime === null && !race.explore ? '' : 'none';
   hud.arrow.style.transform = `rotate(${bearing}rad)`;
-  hud.dist.textContent = car.finishTime === null ? `${Math.round(Math.hypot(cp.x - car.x, cp.z - car.z))} m` : '';
+  hud.dist.textContent = car.finishTime === null ? `${Math.round(Math.hypot(cp.x - p.x, cp.z - p.z))} m` : '';
   drawMinimap(hud.mini, i);
 }
 
@@ -970,15 +1040,15 @@ function makeMinimapBase() {
 }
 
 function drawMinimap(canvas, i) {
-  const x = canvas.getContext('2d'), { p } = minimapBase, me = race.cars[i];
-  const k = canvas.width / MINI_VIEW_M, viewD = canvas.height / k, ox = me.x - MINI_VIEW_M / 2, oz = me.z - viewD / 2;
+  const x = canvas.getContext('2d'), { p } = minimapBase, mine = race.cars[i], at = me(mine);
+  const k = canvas.width / MINI_VIEW_M, viewD = canvas.height / k, ox = at.x - MINI_VIEW_M / 2, oz = at.z - viewD / 2;
   const sx = gx => (gx - ox) * k, sz = gz => (gz - oz) * k;
   x.fillStyle = '#2a3a2a';
   x.fillRect(0, 0, canvas.width, canvas.height);
   x.globalAlpha = 0.92;
   x.drawImage(minimapBase.canvas, ox * p, oz * p, MINI_VIEW_M * p, viewD * p, 0, 0, canvas.width, canvas.height);
   x.globalAlpha = 1;
-  const cps = race.course.checkpoints, cp = cps[Math.min(me.next, cps.length - 1)];
+  const cps = race.course.checkpoints, cp = cps[Math.min(mine.next, cps.length - 1)];
   if (!race.explore) {
     const cx = Math.min(Math.max(sx(cp.x), 6), canvas.width - 6), cz = Math.min(Math.max(sz(cp.z), 6), canvas.height - 6);
     x.strokeStyle = CSS_COLOURS[i];
@@ -1002,9 +1072,15 @@ function drawMinimap(canvas, i) {
   race.cars.forEach((car, c) => {
     x.fillStyle = CSS_COLOURS[c];
     x.strokeStyle = '#fff';
+    // A parked car shows as a square, and its driver as the dot.
+    if (car.foot) {
+      x.lineWidth = 1;
+      x.fillRect(sx(car.x) - 3, sz(car.z) - 3, 6, 6);
+      x.strokeRect(sx(car.x) - 3, sz(car.z) - 3, 6, 6);
+    }
     x.lineWidth = c === i ? 2 : 1;
     x.beginPath();
-    x.arc(sx(car.x), sz(car.z), c === i ? 5 : 4, 0, Math.PI * 2);
+    x.arc(sx(me(car).x), sz(me(car).z), c === i ? 5 : 4, 0, Math.PI * 2);
     x.fill();
     x.stroke();
   });

@@ -62,6 +62,16 @@ export const CFG = {
   bustedTime: 3.5,
   scareSpeed: 7, // a person has to jump clear of a car faster than this to count as an offence
 
+  walkSpeed: 2.4, // m/s on foot
+  runSpeed: 5.5,
+  swimSpeed: 1.6,
+  swimRun: 2.6,
+  walkTurn: 3, // rad/s
+  getInReach: 3.6, // metres from the car's middle
+  parkedSpeed: 0.85, // m/s (about 3 km/h): slower than this counts as stopped, for getting out
+  personSlowRange: 18, // a player's car brakes by itself for someone on foot this far ahead
+  personGap: 1.8, // metres it stops short of them
+
   wreckTime: 5,
   kerbHop: 1.6, // m/s upward kick from driving over a median kerb
   resetFreeze: 1.2,

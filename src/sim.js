@@ -1,6 +1,7 @@
 // Race rules and car physics; no rendering, so it runs in Node for tests.
 import { CFG, carSpec, SURFACES, SURFACE_OF } from './config.js';
 import { NPC_WRECK_TIME, RoadGraph, TRAFFIC, driveNpc, spawnTraffic } from './traffic.js';
+import { Playground, RIDES } from './play.js';
 
 // Heading h: 0 faces north (-z), increasing clockwise. Forward is (sin h, -cos h).
 export const fwd = h => [Math.sin(h), -Math.cos(h)];
@@ -145,6 +146,7 @@ export class Car {
     this.upsideTime = 0;
     this.wanted = 0;
     this.busted = 0;
+    this.foot = null;
   }
 
   place(x, z, heading) {
@@ -175,7 +177,13 @@ export class Race {
     this.setTrees(scene.trees || []);
     this.setFences(scene.fences || []);
     this.setLetterboxes(scene.props || []);
+    this.setPlayground(scene);
     this.setTrack(0);
+  }
+
+  setPlayground(scene) {
+    for (const c of this.cars || []) if (c.foot?.play) this.getIn(c);
+    this.playground = new Playground(scene, this.ground);
   }
 
   get tracks() {
@@ -279,6 +287,7 @@ export class Race {
     if (this.trees) this.restoreTrees();
     if (this.fences) this.restoreFences();
     for (const b of this.letterboxes || []) b.down = false;
+    this.playground?.clear();
     let seed = 12345;
     this.rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const special = ['bus', 'firetruck', 'bintruck', ...(this.police ? ['police', 'police'] : [])];
@@ -307,7 +316,7 @@ export class Race {
 
   stepTraffic(dt) {
     const blocked = (x, z) => this.ground.blocked(x, z);
-    const all = [...this.cars, ...this.npcs];
+    const all = [...this.cars, ...this.npcs, ...this.walkers().map(f => ({ x: f.x, z: f.z, vx: 0, vz: 0, spec: { length: 0.6 } }))];
     for (const n of this.npcs) {
       if (n.wrecked > 0) {
         n.wrecked -= dt;
@@ -340,6 +349,32 @@ export class Race {
       this.settle(n);
     }
     for (const car of this.cars) for (const n of this.npcs) this.bump(car, n);
+    // Traffic never touches someone on foot: anyone a vehicle ends up over steps out of its way.
+    for (const f of this.walkers()) for (const n of this.npcs) this.stepAside(f, n);
+  }
+
+  walkers() {
+    return this.cars.flatMap(c => (c.foot ? [c.foot] : []));
+  }
+
+  // Where someone on foot sits in a vehicle's frame: [along, across, half length, half width].
+  frame(f, v, pad) {
+    const [fx, fz] = fwd(v.heading), [rx, rz] = right(v.heading), ox = f.x - v.x, oz = f.z - v.z;
+    return [ox * fx + oz * fz, ox * rx + oz * rz, (v.spec.length || CFG.carLength) / 2 + pad, (v.spec.width || CFG.carWidth) / 2 + pad];
+  }
+
+  under(f, v, pad = 0.3) {
+    const [a, s, hl, hw] = this.frame(f, v, pad);
+    return Math.abs(a) < hl && Math.abs(s) < hw;
+  }
+
+  stepAside(f, v) {
+    if (!this.under(f, v)) return;
+    const [, s, , hw] = this.frame(f, v, 0.35), [rx, rz] = right(v.heading), side = s >= 0 ? 1 : -1;
+    for (const k of [side, -side]) {
+      const x = f.x + rx * (k * hw - s), z = f.z + rz * (k * hw - s);
+      if (!this.ground.blocked(x, z)) { f.x = x; f.z = z; return; }
+    }
   }
 
   // A player crashed into traffic or made someone jump clear: nearby police give chase.
@@ -363,6 +398,7 @@ export class Race {
   }
 
   bust(car) {
+    this.getIn(car);
     car.busted = CFG.bustedTime;
     car.wanted = 0;
     car.boosting = 0;
@@ -468,6 +504,7 @@ export class Race {
     this.cars.forEach((car, i) => this.drive(car, inputs[i] || {}, live ? dt : 0, dt));
     if (live) for (let a = 0; a < this.cars.length; a++) for (let b = a + 1; b < this.cars.length; b++) this.bump(this.cars[a], this.cars[b]);
     if (this.npcs.length) this.stepTraffic(dt);
+    if (live) this.playground.step(dt, this.cars.flatMap((c, i) => (c.foot ? [[c.foot, inputs[i] || {}]] : [])), (x, z) => this.footBlocked(x, z));
     for (const car of this.cars) {
       if (live && car.wrecked <= 0) this.vertical(car, dt);
       else if (!live) this.settle(car);
@@ -484,6 +521,17 @@ export class Race {
 
   drive(car, input, dt, realDt) {
     if (car.finishTime !== null && this.state !== 'racing') return;
+    if (input.exit && dt > 0) this.toggleFoot(car);
+    if (car.foot) {
+      if (input.reset && dt > 0) this.getIn(car);
+      else {
+        if (dt > 0) this.walk(car, input, dt);
+        // Parked: it stays put, even on a hill.
+        car.vx = car.vz = car.speed = 0;
+        if (car.wrecked > 0 && (car.wrecked -= realDt) <= 0) this.respawn(car, true);
+        return;
+      }
+    }
     if (car.wrecked > 0) {
       car.wrecked -= realDt;
       if (car.wrecked <= 0) this.respawn(car, true);
@@ -524,6 +572,12 @@ export class Race {
 
   move(car, dt) {
     const nx = car.x + car.vx * dt, nz = car.z + car.vz * dt;
+    // Last resort if the self-braking fell short: stop dead rather than touch someone.
+    const v = { x: nx, z: nz, heading: car.heading, spec: car.spec };
+    if (this.walkers().some(f => f !== car.foot && this.under(f, v, 0.2))) {
+      car.vx = car.vz = car.speed = 0;
+      return;
+    }
     const hits = this.footprintHits(nx, nz, car.heading);
     if (hits.length) {
       this.hitWall(car, hits, nx, nz);
@@ -566,6 +620,11 @@ export class Race {
     vf -= 9.8 * slope * CFG.slopeEffect * dt;
     vs *= Math.exp(-(input.handbrake ? CFG.driftGrip : CFG.grip * spec.grip) * surf.grip * dt);
     if (input.handbrake) vf -= vf * 0.6 * dt;
+    const cap = this.personCap(car, vf);
+    if (Math.abs(vf) > cap) {
+      vf = Math.sign(vf) * Math.max(cap, Math.abs(vf) - CFG.brake * 1.5 * dt);
+      car.slowing = 0.6;
+    } else if (car.slowing > 0) car.slowing -= dt;
 
     const grip = Math.min(Math.abs(vf) / 5, 1);
     let turn = steer * CFG.steerRate * spec.steer * grip / (1 + Math.abs(vf) / CFG.steerFalloff) * Math.sign(vf);
@@ -745,6 +804,101 @@ export class Race {
       this.events.push({ type: 'treefall', tree: i, car: car.id, impact, dx: car.vx / s, dz: car.vz / s });
     }
     return allFell && (hitTrees.size ? 'tree' : 'fence');
+  }
+
+  // Fastest this car may go and still stop short of anyone on foot in its path.
+  personCap(car, vf) {
+    let cap = Infinity;
+    const dir = Math.sign(vf) || 1;
+    for (const f of this.walkers()) {
+      if (f === car.foot) continue;
+      const [a, s, hl, hw] = this.frame(f, car, 0);
+      const ahead = a * dir - hl;
+      if (ahead < -0.5 || ahead > CFG.personSlowRange || Math.abs(s) > hw + 1.2) continue;
+      cap = Math.min(cap, Math.sqrt(2 * CFG.brake * 0.5 * Math.max(0, ahead - CFG.personGap)));
+    }
+    return cap;
+  }
+
+  getIn(car) {
+    if (car.foot) this.playground.leave(car.foot);
+    car.foot = null;
+  }
+
+  toggleFoot(car) {
+    const f = car.foot;
+    if (f?.play) {
+      // The slide and tunnel finish by themselves.
+      if (!RIDES.has(this.playground.items[f.play.i].kind)) {
+        this.playground.hopOff(f, (x, z) => this.footBlocked(x, z));
+        this.events.push({ type: 'hopoff', car: car.id });
+      }
+      return;
+    }
+    if (f) {
+      const d = Math.hypot(f.x - car.x, f.z - car.z), toy = this.playground.nearest(f);
+      if (d <= CFG.getInReach) {
+        this.getIn(car);
+        this.events.push({ type: 'getin', car: car.id });
+      } else if (toy !== null && this.playground.hopOn(f, toy)) {
+        this.events.push({ type: 'hopon', car: car.id, name: this.playground.items[toy].name });
+      } else {
+        this.events.push({ type: 'toofar', car: car.id, dist: d });
+      }
+      return;
+    }
+    if (car.wrecked > 0 || car.busted > 0 || car.frozen > 0) return;
+    const speed = Math.hypot(car.vx, car.vz);
+    // Stopping during a police chase is getting caught, not a way out.
+    if (car.wanted > 0 && this.police && speed < CFG.parkedSpeed) {
+      this.bust(car);
+      for (const n of this.npcs) if (n.chase === car.id) this.release(n, true);
+      return;
+    }
+    if (speed >= CFG.parkedSpeed || car.air > 0.05 || Math.abs(car.rollAngle) > 0.3) {
+      this.events.push({ type: 'moving', car: car.id });
+      return;
+    }
+    // Out the driver's door (on the right in Australia), else wherever there is room.
+    const [fx, fz] = fwd(car.heading), [rx, rz] = right(car.heading), side = CFG.carWidth / 2 + 0.6, end = CFG.carLength / 2 + 0.7;
+    for (const [ox, oz] of [[rx * side, rz * side], [-rx * side, -rz * side], [-fx * end, -fz * end], [fx * end, fz * end]]) {
+      const x = car.x + ox, z = car.z + oz;
+      if (!this.footBlocked(x, z)) {
+        car.foot = { x, z, y: this.ground.heightAt(x, z), heading: car.heading, vx: 0, vz: 0, speed: 0, swim: this.ground.isWater(x, z), running: false };
+        this.events.push({ type: 'getout', car: car.id });
+        return;
+      }
+    }
+    this.events.push({ type: 'noroom', car: car.id });
+  }
+
+  footBlocked(x, z) {
+    const g = this.ground;
+    for (const [dx, dz] of [[0, 0], [0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) if (g.blocked(x + dx, z + dz)) return true;
+    return false;
+  }
+
+  // Walking, running and swimming: forward and back move, left and right turn.
+  walk(car, input, dt) {
+    const f = car.foot, g = this.ground;
+    if (f.play) return;
+    const go = Math.max(-1, Math.min(1, (input.throttle || 0) - (input.brake || 0) - (input.stickY || 0)));
+    f.swim = g.isWater(f.x, f.z);
+    f.running = !!input.handbrake && go > 0;
+    const top = f.swim ? (f.running ? CFG.swimRun : CFG.swimSpeed) : f.running ? CFG.runSpeed : CFG.walkSpeed;
+    f.heading = wrap(f.heading + (input.steer || 0) * CFG.walkTurn * dt);
+    const want = go > 0 ? go * top : go * top * 0.6;
+    f.speed += Math.max(-12 * dt, Math.min(12 * dt, want - f.speed));
+    const [hx, hz] = fwd(f.heading), sx = hx * f.speed * dt, sz = hz * f.speed * dt;
+    const vehicles = [...this.cars, ...this.npcs];
+    const free = (x, z) => !this.footBlocked(x, z) && vehicles.every(v => v.wrecked > 0 && v.npc || !this.under({ x, z }, v) || this.under(f, v));
+    const ox = f.x, oz = f.z;
+    if (free(f.x + sx, f.z + sz)) { f.x += sx; f.z += sz; } else if (free(f.x + sx, f.z)) f.x += sx; else if (free(f.x, f.z + sz)) f.z += sz;
+    f.vx = (f.x - ox) / dt;
+    f.vz = (f.z - oz) / dt;
+    if (f.x === ox && f.z === oz) f.speed = 0;
+    f.y = g.heightAt(f.x, f.z);
+    f.t = (f.t || 0) + dt;
   }
 
   bump(a, b) {

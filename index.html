@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 15px system-ui, sans-serif; color: #fff; user-select: none; }
   canvas#view { display: block; }
   .half { position: absolute; pointer-events: none; overflow: hidden; }
-  .small .stats, .small .mini, .small .select, .small .place, .small .flash, .small .wanted, .small .cop { zoom: 0.72; }
+  .small .stats, .small .compass, .small .mini, .small .select, .small .place, .small .flash, .small .wanted, .small .cop { zoom: 0.72; }
   .tiny .keys, .tiny .stat, .tiny .select .blurb, .tiny .mini { display: none; }
   .explore .arrow, .explore .dist, .explore .cp, .explore .place { display: none; }
   .tag { position: absolute; top: 12px; left: 14px; font-weight: 800; font-size: 18px; text-shadow: 0 1px 3px #000; }
@@ -54,6 +54,16 @@
   .cop { position: absolute; top: 176px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 6px 12px; border-radius: 10px; background: rgba(15,35,90,.85);
          border: 2px solid #9cc3ff; font-weight: 800; font-size: 16px; text-align: center; opacity: 0; transition: opacity .3s; }
   .cop::before { content: attr(data-who) ': '; color: #9cc3ff; }
+  .foot { position: absolute; bottom: 16px; left: 25%; right: 25%; text-align: center; font-weight: 800; font-size: 17px; text-shadow: 0 1px 3px #000; }
+  .foot.warn { color: #ffb84a; font-size: 20px; }
+  .selecting .foot { display: none; }
+  .compass { position: absolute; top: 40px; left: 50%; width: 260px; height: 22px; margin-left: -130px; overflow: hidden; border-radius: 11px;
+             background: linear-gradient(90deg, transparent, rgba(0,0,0,.45) 20%, rgba(0,0,0,.45) 80%, transparent); }
+  .compass span { position: absolute; top: 2px; width: 30px; margin-left: -15px; text-align: center; font-weight: 800; font-size: 14px; text-shadow: 0 1px 2px #000; }
+  .compass span.minor { font-size: 11px; top: 4px; opacity: .75; }
+  .compass span.north { color: #ff5a4f; font-size: 16px; top: 1px; }
+  .compass::after { content: ''; position: absolute; left: 50%; bottom: 0; margin-left: -5px; border: 5px solid transparent; border-bottom-color: #ffd400; }
+  .selecting .compass { display: none; }
   .street { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-weight: 800; font-size: 17px; letter-spacing: .5px; text-shadow: 0 1px 3px #000; }
   #toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .4s; pointer-events: none; z-index: 5; }
   .who { position: absolute; top: 40px; left: 14px; font-size: 12px; opacity: .8; text-shadow: 0 1px 2px #000; }
