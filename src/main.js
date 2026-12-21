@@ -13,6 +13,7 @@ const DATA = new URL(PUBLISHED || '../../data/gamedata/manly_vale/', location.hr
 const NAMES = ['Player 1', 'Player 2', 'Player 3', 'Player 4'];
 const CSS_COLOURS = ['#4f93ff', '#ff5a4f', '#3ee07a', '#ffd23a'];
 const SEATS = 4;
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((l, k) => [l, k * Math.PI / 4]);
 
 const loading = document.getElementById('loading');
 const DATA_FILES = ['scene.json', 'height.bin', 'surface.bin', 'solid.bin'];
@@ -869,8 +870,6 @@ function render(dt) {
     scene3.fog = fog;
   }
 }
-
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((l, k) => [l, k * Math.PI / 4]);
 
 // Which way you face: the points of the compass slide past a fixed marker, 90 degrees either side.
 function drawCompass(el, heading) {
